@@ -1,8 +1,12 @@
-// Woher kommen die Daten? Aus „Finanzen-Daten.json“ in deinem Google Drive (nur lesend) oder aus einer Datei.
+// Woher kommen die Daten? Aus „Finanzen-Daten.json“ in deinem Google Drive oder aus einer Datei. Geschrieben wird in Drive
+// nur, was die App selbst anlegt (drive.file): Dateien fürs Eingang, z. B. Entscheidungen und Auswahl vom Handy.
 // Die zuletzt geladenen Daten bleiben auf diesem Gerät gespeichert, damit das Dashboard sofort (auch offline) öffnet.
 import { CONFIG } from '../config.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+const SCHREIBEN = 'https://www.googleapis.com/auth/drive.file';   // nur von der App angelegte Dateien (Eingang vom Handy)
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
+const HANDY_ORDNER = 'Finanzen vom Handy';
 const GIS = 'https://accounts.google.com/gsi/client';
 const API = 'https://www.googleapis.com/drive/v3/files';
 const K = { token: 'fd.token', verbunden: 'fd.verbunden', email: 'fd.email' };
@@ -130,6 +134,8 @@ export async function pcLaden(aktuell, interaktiv) {
 const tokenObj = () => { try { return JSON.parse(ls.get(K.token) || 'null'); } catch { return null; } };
 export const hatToken = () => { const t = tokenObj(); return !!t && t.exp > Date.now(); };
 export const warVerbunden = () => ls.get(K.verbunden) === '1';
+// darf die App jetzt (ohne Anmeldefenster) eine Datei in den Eingang legen?
+export const kannSchreiben = () => { const t = tokenObj(); return !!t && t.exp > Date.now() && !!t.w; };
 
 function loadScript(src) {
   return new Promise((res, rej) => {
@@ -152,12 +158,14 @@ export async function anmelden() {
   return new Promise((resolve, reject) => {
     const client = google.accounts.oauth2.initTokenClient({
       client_id: CONFIG.googleClientId,
-      scope: SCOPE,
+      scope: `${SCOPE} ${SCHREIBEN}`,
+      include_granted_scopes: true,
       login_hint: ls.get(K.email) || undefined,
       callback: (r) => {
         if (r.error) return reject(new Error(r.error_description || r.error));
         if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return reject(new Error('Lesezugriff auf Google Drive wurde nicht erlaubt.'));
-        ls.set(K.token, JSON.stringify({ t: r.access_token, exp: Date.now() + (Number(r.expires_in || 3600) - 120) * 1000 }));
+        ls.set(K.token, JSON.stringify({ t: r.access_token, exp: Date.now() + (Number(r.expires_in || 3600) - 120) * 1000,
+          w: google.accounts.oauth2.hasGrantedAllScopes(r, SCHREIBEN) }));
         ls.set(K.verbunden, '1');
         kontoMerken();
         resolve();
@@ -216,16 +224,60 @@ export async function driveLaden(aktuell) {
 }
 
 // Dateien, die im Eingang (Google Drive › 10 Finanzen › Eingang) auf den PC warten – übernommene liegen in „verarbeitet“
+const ordnerSuchen = async (name, parent) => {
+  const q = encodeURIComponent(`name='${name}' and mimeType='application/vnd.google-apps.folder' and 'me' in owners and trashed=false${parent ? ` and '${parent}' in parents` : ''}`);
+  return (await (await api(`${API}?q=${q}&spaces=drive&pageSize=5&fields=files(id)`)).json()).files?.[0]?.id;
+};
+let einId = null;
+async function eingangOrdner() {
+  if (!einId) { const fin = await ordnerSuchen('10 Finanzen'); einId = (fin && (await ordnerSuchen('Eingang', fin))) || null; }
+  return einId;
+}
+// eigener Ordner der App („Meine Ablage › Finanzen vom Handy“), falls Google sie nicht direkt in den Eingang schreiben lässt –
+// der PC holt die Dateien von dort in den Eingang (eingang_pruefen.py)
+async function handyOrdner(anlegen) {
+  const q = encodeURIComponent(`name='${HANDY_ORDNER}' and mimeType='application/vnd.google-apps.folder' and trashed=false and appProperties has { key='finanzen' and value='eingang' }`);
+  const id = (await (await api(`${API}?q=${q}&spaces=drive&pageSize=1&fields=files(id)`)).json()).files?.[0]?.id;
+  if (id || !anlegen) return id || null;
+  const r = await apiSchreiben(`${API}?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: HANDY_ORDNER, mimeType: 'application/vnd.google-apps.folder', appProperties: { finanzen: 'eingang' } }) });
+  return (await r.json()).id;
+}
+async function apiSchreiben(url, opt) {
+  const t = tokenObj();
+  if (!t || t.exp <= Date.now() || !t.w) throw Object.assign(new Error('Für das Schicken an den PC bitte kurz mit Google verbinden'), { auth: true });
+  const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + t.t } });
+  if (r.status === 401) { ls.del(K.token); throw Object.assign(new Error('Anmeldung abgelaufen'), { auth: true }); }
+  if (!r.ok) throw Object.assign(new Error(`Google Drive meldet Fehler ${r.status}`), { status: r.status });
+  return r;
+}
+async function hochladen(name, blob, parent) {
+  const meta = { name, parents: [parent], appProperties: { finanzen: 'handy' } };
+  const fd = new FormData();
+  fd.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+  fd.append('file', blob);
+  return (await apiSchreiben(`${UPLOAD}?uploadType=multipart&fields=id,name`, { method: 'POST', body: fd })).json();
+}
+// Datei in den Eingang legen (Google Drive › 10 Finanzen › Eingang); der PC übernimmt sie beim nächsten Durchgang
+// (bei der Anmeldung und alle 30 Minuten). Lässt Google die App dort nicht schreiben: in ihren eigenen Ordner.
+export async function eingangHochladen(name, blob) {
+  const ein = await eingangOrdner();
+  if (ein) {
+    try { return await hochladen(name, blob, ein); } catch (e) { if (e.auth || ![403, 404].includes(e.status)) throw e; }
+  }
+  return hochladen(name, blob, await handyOrdner(true));
+}
+
+// Dateien, die im Eingang (Google Drive › 10 Finanzen › Eingang) auf den PC warten – übernommene liegen in „verarbeitet“
 export async function eingangDateien() {
-  const ordner = async (name, parent) => {
-    const q = encodeURIComponent(`name='${name}' and mimeType='application/vnd.google-apps.folder' and 'me' in owners and trashed=false${parent ? ` and '${parent}' in parents` : ''}`);
-    return (await (await api(`${API}?q=${q}&spaces=drive&pageSize=5&fields=files(id)`)).json()).files?.[0]?.id;
+  const ein = await eingangOrdner(), handy = await handyOrdner(false).catch(() => null);
+  if (!ein && !handy) return null;
+  const liste = async (o) => {
+    const q = encodeURIComponent(`'${o}' in parents and trashed=false and mimeType!='application/vnd.google-apps.folder'`);
+    return (await (await api(`${API}?q=${q}&spaces=drive&orderBy=modifiedTime desc&pageSize=50&fields=files(name,modifiedTime,createdTime)`)).json()).files || [];
   };
-  const fin = await ordner('10 Finanzen'), ein = fin && (await ordner('Eingang', fin));
-  if (!ein) return null;
-  const q = encodeURIComponent(`'${ein}' in parents and trashed=false and mimeType!='application/vnd.google-apps.folder'`);
-  const r = await api(`${API}?q=${q}&spaces=drive&orderBy=modifiedTime desc&pageSize=50&fields=files(name,modifiedTime,createdTime)`);
-  return ((await r.json()).files || []).filter((f) => !/^(desktop\.ini|\.)/i.test(f.name));
+  const fs = [...(ein ? await liste(ein) : []), ...(handy ? await liste(handy) : [])];
+  return fs.filter((f) => !/^(desktop\.ini|\.)/i.test(f.name));
 }
 
 // Nur auf dem eigenen Rechner zum Testen: Daten aus dem Ordner daten/ (nie im Repository)

@@ -2,7 +2,7 @@
 // Einzelheiten der Bank (Verwendungszweck, IBAN, Mandat, Gläubiger-ID, Umsatzart, Kategorie laut Quelle, Datei) und mit
 // Hinweisen, was dahinterstecken könnte. Du entscheidest selbst; die Entscheidung gilt sofort in der App.
 // Gespeichert wird auf dem Gerät und – am PC – über den Einlese-Dienst in Auswertung\Kategorie-Entscheidungen.json; am Handy
-// als Datei sichern und in den Eingang legen. finanzen_aufbauen.py übernimmt die Entscheidungen beim nächsten Aufbau.
+// in den Eingang in Google Drive geschickt. finanzen_aufbauen.py übernimmt die Entscheidungen beim nächsten Aufbau.
 // Schlüssel: e|<Name wie norm() in Python>|<+, - oder leer> = alle Buchungen des Empfängers; b|Datum|Konto|Cent|<Name wie norm()>
 // = eine Buchung (ältere Schlüssel ohne Name gelten weiter; der Name steht dann nur im Feld name).
 import * as Q from './quelle.js';
@@ -11,6 +11,8 @@ const KV = 'kategorie-entscheidungen';
 const FREMD_ART = new Set(['Kinderkonto', 'Gemeinschaftskonto']);
 let ENT = {};               // alle Entscheidungen (eigene und aus den Daten)
 let UNSYNC = new Set();     // Schlüssel, die der PC noch nicht hat
+let GESENDET = new Set();   // vom Handy in den Eingang geschickt, aber noch nicht in den Daten
+let sendeT = null, sendeFehler = '';
 let dienstOk = null;        // null = nicht versucht, true = PC-Dienst erreichbar, false = nicht
 let H = null;               // Helfer aus app.js
 let filter = 'offen', sortierung = 'betrag', suche = '', mehrBuchungen = false;
@@ -140,17 +142,19 @@ async function laden(j) {
   const lokal = await Q.kvLesen(KV).catch(() => null);
   if (lokal?.ent) mischen(lokal.ent);
   for (const k of lokal?.unsync || []) UNSYNC.add(k);   // dazunehmen, nicht ersetzen: Entscheidungen von eben bleiben vorgemerkt
+  for (const k of lokal?.gesendet || []) GESENDET.add(k);
   const dj = j.kategorie_entscheidungen || {};
   for (const k of [...UNSYNC]) if (dj[k] && !neuer(ENT[k], dj[k])) UNSYNC.delete(k);   // inzwischen in den Daten
+  for (const k of [...GESENDET]) if (!ENT[k] || (dj[k] && !neuer(ENT[k], dj[k]))) GESENDET.delete(k);
   await lokalSpeichern();
   return Object.entries(ENT).some(([k, e]) => neuer(e, dj[k]));
 }
-const lokalSpeichern = () => Q.kvSchreiben(KV, { ent: ENT, unsync: [...UNSYNC] }).catch(() => {});
+const lokalSpeichern = () => Q.kvSchreiben(KV, { ent: ENT, unsync: [...UNSYNC], gesendet: [...GESENDET] }).catch(() => {});
 const amPc = () => matchMedia('(pointer: fine)').matches && !/android|iphone|ipad/i.test(navigator.userAgent);
 
 async function abgleichen() {
   if (ladenP) await ladenP.catch(() => {});
-  if (!H || !amPc()) { dienstOk = false; return false; }
+  if (!H || !amPc()) { dienstOk = false; spaeterSchicken(); return false; }
   const neu = {};
   for (const k of UNSYNC) if (ENT[k]) neu[k] = ENT[k];
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000);
@@ -170,18 +174,35 @@ async function abgleichen() {
     dienstOk = true;
     await lokalSpeichern();
     return mehr > 0;
-  } catch { dienstOk = false; return false; } finally { clearTimeout(t); }
+  } catch { dienstOk = false; spaeterSchicken(); return false; } finally { clearTimeout(t); }
 }
 
-async function dateiSichern() {
-  const n = new Date(), p = (x) => String(x).padStart(2, '0');
-  const name = `Kategorie-Entscheidungen-${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}.json`;
-  const text = JSON.stringify({ version: 1, geaendert: jetzt(), entscheidungen: ENT }, null, 1);
-  const datei = new File([text], name, { type: 'application/json' });
+// Ohne PC-Dienst (Handy, anderer Rechner): neue Entscheidungen als Datei in den Eingang in Google Drive legen – der PC
+// übernimmt sie beim nächsten Durchgang (bei der Anmeldung und alle 30 Minuten). Kurz gesammelt, damit nicht jeder Klick
+// eine eigene Datei wird. Ohne gültige Anmeldung bleibt es vorgemerkt (Knopf „an den PC schicken“).
+function spaeterSchicken() {
+  clearTimeout(sendeT);
+  sendeT = setTimeout(() => anPcSchicken(false).then((ok) => { if (ok && H?.S().kart === 'pruefen') H.neuZeichnen(); }), 4000);
+}
+async function anPcSchicken(interaktiv) {
+  const neu = {};
+  for (const k of UNSYNC) if (ENT[k]) neu[k] = ENT[k];
+  if (!Object.keys(neu).length) return false;
   try {
-    if (navigator.canShare?.({ files: [datei] })) { await navigator.share({ files: [datei], title: name }); return; }
-  } catch (e) { if (e.name === 'AbortError') return; }
-  H.herunterladen(new Blob([text], { type: 'application/json' }), name);
+    if (!Q.kannSchreiben()) { if (!interaktiv) return false; await Q.anmelden(); }
+    const n = new Date(), p = (x) => String(x).padStart(2, '0');
+    const name = `Kategorie-Entscheidungen-Handy-${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}.json`;
+    const text = JSON.stringify({ version: 1, geaendert: jetzt(), entscheidungen: neu }, null, 1);
+    await Q.eingangHochladen(name, new Blob([text], { type: 'application/json' }));
+    for (const [k, e] of Object.entries(neu)) if (ENT[k] === e) { UNSYNC.delete(k); GESENDET.add(k); }
+    sendeFehler = '';
+    await lokalSpeichern();
+    return true;
+  } catch (e) {
+    sendeFehler = e.auth ? '' : (e.message || 'Schicken fehlgeschlagen');
+    if (interaktiv) throw e;
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------- Gruppen (je Empfänger)
@@ -416,7 +437,8 @@ export function pruefenSeite(h) {
   const rechts = '<div class="seg" role="group" aria-label="Ausgaben, Einnahmen oder Prüfen"><button data-k2art="aus">Ausgaben</button><button data-k2art="ein">Einnahmen</button><button data-k2art="pruefen" class="an">Prüfen</button></div>';
   const ung = [...UNSYNC].filter((k) => ENT[k]).length;
   const speicher = dienstOk ? (ung ? `${ung} ${ung === 1 ? 'Entscheidung wird' : 'Entscheidungen werden'} am PC gespeichert …` : '✓ am PC gespeichert')
-    : ung ? `${ung} Entscheidungen nur auf diesem Gerät · <button class="link" id="pr-sichern">als Datei sichern</button> (dann in Google Drive › 10 Finanzen › Eingang legen)` : '';
+    : [ung ? `${ung} ${ung === 1 ? 'Entscheidung' : 'Entscheidungen'} nur auf diesem Gerät · <button class="link" id="pr-senden">an den PC schicken</button>${sendeFehler ? ` <span class="neg">(${H.esc(sendeFehler)})</span>` : ''}` : '',
+      GESENDET.size ? `✓ ${GESENDET.size} an den PC geschickt – kommt mit dem nächsten Durchgang (spätestens nach 30 Minuten)` : ''].filter(Boolean).join(' · ');
   const nLeer = LEER.length;
   const leerHinweis = nLeer && !nur ? `<button class="link klein pc-leer-link" data-pc-f="erledigt">⚠ ${nLeer} ${nLeer === 1 ? 'Entscheidung trifft' : 'Entscheidungen treffen'} keine Buchung</button>` : '';
   const leiste = `<div class="pc-leiste">
@@ -521,7 +543,10 @@ export function pruefenBinden(el) {
   el.querySelector('#pr-alle')?.addEventListener('click', () => { zeigAnzahl = 30; H.setze({ wahl: '' }); });
   el.querySelector('#pr-mehr')?.addEventListener('click', () => { zeigAnzahl += 30; H.neuZeichnen(); });
   el.querySelector('#pr-sort')?.addEventListener('change', (e) => { sortierung = e.target.value; H.neuZeichnen(); });
-  el.querySelector('#pr-sichern')?.addEventListener('click', dateiSichern);
+  el.querySelector('#pr-senden')?.addEventListener('click', (ev) => {
+    ev.currentTarget.disabled = true;
+    anPcSchicken(true).catch((e) => { sendeFehler = e.message || 'Schicken fehlgeschlagen'; }).finally(() => H.neuZeichnen());
+  });
   const su = el.querySelector('#pr-suche');
   let suT;
   if (su) su.oninput = () => {

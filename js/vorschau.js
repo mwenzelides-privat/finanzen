@@ -14,9 +14,11 @@ let vglMonat = '';                // gewählter Monat im Plan/Ist
 
 // ---------------------------------------------------------------- Einrichtung: Artikel herausnehmen und wieder einplanen
 // Deine Auswahl wirkt sofort hier (die Rubrik Einrichtung wird mit ihr neu gerechnet) und wird am PC über den Einlese-Dienst
-// in Planung.xlsx (Blatt Einrichtung) eingetragen – danach baut der PC Vorschau und Excel neu. Auf anderen Geräten bleibt sie
-// vorgemerkt (IndexedDB) und geht mit, sobald die App am PC geöffnet wird. Ein übertragener Eintrag fällt weg, sobald Daten
+// in Planung.xlsx (Blatt Einrichtung) eingetragen – danach baut der PC Vorschau und Excel neu. Auf anderen Geräten (Handy)
+// geht sie als Datei „Einrichtung-Auswahl-….json“ in den Eingang in Google Drive; der PC trägt sie beim nächsten Durchgang
+// ein (eingang_pruefen.py). Ohne gültige Anmeldung bleibt sie vorgemerkt (Knopf „an den PC schicken“). Ein übertragener Eintrag fällt weg, sobald Daten
 // da sind, die nach ihm gebaut wurden (dann steht er in Planung.xlsx – oder du hast ihn dort inzwischen selbst geändert).
+import * as Q from './quelle.js';
 const KV_E = 'vorschau.einrichtung';
 let ENT = null, ladeP = null, neuZ = null, meldung = '', anker = '';
 let geprueft = '';          // Datenstand (v.erstellt), gegen den die übertragenen Einträge zuletzt abgeglichen wurden
@@ -42,10 +44,29 @@ async function entLaden(v) {
   if (entAbgleich(v)) await entSpeichern();
   if ([...ENT.values()].some((e) => !e.sync)) senden();
 }
-async function senden() {
+async function handySenden(offenE, interaktiv) {
+  try {
+    if (!Q.kannSchreiben()) {
+      if (!interaktiv) { meldung = 'Auf diesem Gerät vorgemerkt – mit „an den PC schicken“ geht es in den Eingang, der PC trägt es dann in Planung.xlsx ein.'; return false; }
+      await Q.anmelden();
+    }
+    const d = new Date(), p = (x) => String(x).padStart(2, '0');
+    const name = `Einrichtung-Auswahl-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.json`;
+    const text = JSON.stringify({ version: 1, zeit: jetztLokal(), liste: offenE.map(([, e]) => ({ raum: e.raum, name: e.name, status: e.status, monat: e.monat })) }, null, 1);
+    await Q.eingangHochladen(name, new Blob([text], { type: 'application/json' }));
+    for (const [k, e] of offenE) if (ENT.get(k) === e) e.sync = true;
+    meldung = 'An den PC geschickt – er trägt es beim nächsten Durchgang (spätestens nach 30 Minuten) in Planung.xlsx ein und baut Vorschau und Excel neu.';
+    await entSpeichern();
+    return true;
+  } catch (e) {
+    meldung = `Vorgemerkt, noch nicht an den PC geschickt: ${e.message || e}`;
+    return false;
+  } finally { neuZ?.(); }
+}
+async function senden(interaktiv) {
   const offenE = [...ENT.entries()].filter(([, e]) => !e.sync);
   if (!offenE.length) return;
-  if (!amPc() || !H.DIENST) { meldung = 'Auf diesem Gerät vorgemerkt – wird in Planung.xlsx eingetragen, sobald du die App am PC öffnest.'; return; }
+  if (!amPc() || !H.DIENST) { await handySenden(offenE, interaktiv); return; }
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 6000);
   try {
     const r = await fetch(H.DIENST + '/einrichtung', { method: 'POST', headers: { 'X-Finanzen': '1', 'Content-Type': 'application/json' }, signal: ctl.signal, cache: 'no-store',
@@ -56,6 +77,8 @@ async function senden() {
     meldung = `In Planung.xlsx eingetragen${x.nicht_gefunden ? ` (${x.nicht_gefunden} Artikel dort nicht gefunden)` : ''} – der PC baut Vorschau und Excel neu.`;
     await entSpeichern();
   } catch (e) {
+    // anderer Rechner ohne Einlese-Dienst: wie am Handy über den Eingang
+    if (Q.kannSchreiben() && await handySenden(offenE, false)) return;
     meldung = `Vorgemerkt, noch nicht in Planung.xlsx: ${e.name === 'AbortError' ? 'Einlese-Dienst antwortet nicht' : e.message}. Ich versuche es beim nächsten Öffnen wieder.`;
   } finally { clearTimeout(t); neuZ?.(); }
 }
@@ -134,7 +157,7 @@ function sammelHtml(v) {
   const klapp = (key, titel, a, wort) => !a.length ? '' : `<details class="vs-gestr" data-vsklapp="${key}"${gOffen.has(key) ? ' open' : ''}><summary>${titel}: ${a.length} Artikel, ${summe(a)}</summary>
       <ul class="vs-art vs-raus-l">${a.map((x) => zeile(x, zurueck, 'Wieder einplanen oder zurück in die Sammelliste')).join('')}
       <li class="vs-art-s"><span>${a.length} Artikel ${wort}</span><b>${summe(a)}</b></li></ul></details>`;
-  return liste + klapp('gek', 'Gekauft', gk, 'gekauft') + klapp('gestr', 'Gestrichen', g, 'gestrichen') + (meldung ? `<p class="vs-meld">${H.esc(meldung)}</p>` : '')
+  return liste + klapp('gek', 'Gekauft', gk, 'gekauft') + klapp('gestr', 'Gestrichen', g, 'gestrichen') + (meldung ? `<p class="vs-meld">${H.esc(meldung)}${ENT && [...ENT.values()].some((e) => !e.sync) ? ' <button class="link" data-vssenden>an den PC schicken</button>' : ''}</p>` : '')
     + '<p class="muted klein">Herausgenommene, gekaufte und gestrichene Artikel zählen in keinem Monat. Wieder einplanen: Monat wählen. „Ganz streichen“ setzt den Artikel auf „entfällt“, er steht dann unter „Gestrichen“. „gekauft“ tippst du beim Artikel in der Rubrik Einrichtung an. Dasselbe geht in Planung.xlsx (Status „herausgenommen“, „gekauft“, „entfällt“ bzw. „offen“ und Monat).</p>';
 }
 
@@ -479,6 +502,7 @@ const raumAnker = (raum) => `[data-vspos="einrichtung:${CSS.escape(H.norm(raum))
 export function vorschauBinden(box, neuZeichnen) {
   // nur neu zeichnen, solange die Vorschau noch in der Box steht – sonst überschriebe ein später Rückruf eine andere Seite
   neuZ = () => { if (!box.querySelector('.cp.vs')) return; stabil(neuZeichnen); };
+  box.querySelectorAll('[data-vssenden]').forEach((b) => b.onclick = () => { b.disabled = true; senden(true); });
   box.querySelectorAll('[data-vsraus]').forEach((b) => b.onclick = () => { const x = wirksam(H.D().j.vorschau).find((y) => ekey(y) === b.dataset.vsraus); if (x) { anker = raumAnker(x.raum); setzeArtikel(x, 'herausgenommen', x.monat); } });
   box.querySelectorAll('[data-vsgek]').forEach((b) => b.onclick = () => { const x = wirksam(H.D().j.vorschau).find((y) => ekey(y) === b.dataset.vsgek); if (x) { anker = raumAnker(x.raum); setzeArtikel(x, 'gekauft', x.monat); } });
   // Haken (Weglassen, Depot): nur auf diesem Gerät, dann neu rechnen – die Zeile mit dem Haken bleibt an ihrer Stelle im Bild

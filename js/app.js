@@ -4175,8 +4175,8 @@ async function pcHolen(interaktiv) {
 
 // ======================================================================= Daten einlesen (Knopf oben)
 // Am PC übernimmt der Einlese-Dienst (einlese_dienst.py, nur auf diesem PC erreichbar) sofort neue Dateien aus dem
-// Eingang; danach lädt die App die neuen Daten. Ohne Dienst (Handy, anderer PC) werden nur die neuesten Daten geladen –
-// den Eingang verarbeitet dann der PC automatisch alle 30 Minuten.
+// Eingang; danach lädt die App die neuen Daten. Ohne Dienst (Handy, anderer PC) werden die neuesten Daten geladen, und
+// Dateien lassen sich direkt in den Eingang in Google Drive legen – den Eingang verarbeitet der PC automatisch alle 30 Minuten.
 const DIENST = 'http://127.0.0.1:48233';
 const warte = (ms) => new Promise((r) => setTimeout(r, ms));
 async function dienst(pfad, methode = 'GET') {
@@ -4272,13 +4272,16 @@ function einlesenMeldung({ e, ohneDienst, automatisch, wartend, fehler = '' }) {
     h = wartend?.length
       ? `<h2>${wartend.length === 1 ? '1 Datei wartet' : `${wartend.length} Dateien warten`} auf deinen PC</h2>
         <table class="hilfe-tab datei-tab">${wartend.map((f) => `<tr><td>${esc(f.name)}<div class="klein muted">abgelegt ${zeit(f.createdTime || f.modifiedTime)}</div></td></tr>`).join('')}</table>
-        <p>Einlesen kann nur dein PC – das Handy hat dafür kein Programm. Er übernimmt die ${wartend.length === 1 ? 'Datei' : 'Dateien'} automatisch, sobald er an ist (bei der Anmeldung und danach alle 30 Minuten); danach hier noch einmal ↻.</p>
+        <p>Dein PC übernimmt die ${wartend.length === 1 ? 'Datei' : 'Dateien'} automatisch, sobald er an ist (bei der Anmeldung und danach alle 30 Minuten); danach hier noch einmal ↻.</p>
         <p class="klein muted">Bisheriger Datenstand: ${stand}.</p>`
       : fehler === 'datei' ? `<h2>Diese Datei kann nicht automatisch neu geladen werden</h2><p>Neue Datei über Start › Datei wählen öffnen.</p><p class="klein muted">Bisheriger Datenstand: ${stand}.</p>`
       : fehler ? `<h2>Daten konnten nicht geladen werden</h2><p class="neg">${esc(fehler)}</p><p>Bisheriger Datenstand: ${stand}.</p>`
       : `<h2>Neueste Daten geladen</h2><p>Datenstand: <b>${stand}</b>.</p>
         ${wartend ? '<p>Im Eingang wartet nichts – alles ist übernommen.</p>' : ''}
         <p class="muted">Neue Dateien im Eingang (Google Drive › 10 Finanzen › Eingang) übernimmt dein PC automatisch – bei der Anmeldung und alle 30 Minuten, solange er an ist. Am PC geht es mit diesem Knopf auch sofort.</p>`;
+    h += `<div class="ein-hoch"><label class="btn" for="ein-datei">Datei in den Eingang legen</label>
+      <input type="file" id="ein-datei" multiple hidden accept=".csv,.txt,.xlsx,.xls,.pdf,.json">
+      <p class="klein muted" id="ein-status">Kontoauszug, Export oder Beleg (CSV, Excel, PDF) – auch direkt aus Downloads oder einer Mail-App.</p></div>`;
     if (pc) h += '<p class="klein muted">Hinweis: Auf diesem PC antwortet der Einlese-Dienst gerade nicht. Er startet bei der nächsten Windows-Anmeldung automatisch. Fragt der Browser, ob die Seite auf Geräte im lokalen Netzwerk zugreifen darf, bitte „Zulassen“ wählen.</p>';
   } else if (!e) {
     h = `<h2>Eingang geprüft</h2><p>${automatisch ? 'Der automatische Durchgang lief gerade und ist fertig.' : 'Fertig.'} Datenstand: <b>${stand}</b>.</p>`;
@@ -4299,7 +4302,29 @@ function einlesenMeldung({ e, ohneDienst, automatisch, wartend, fehler = '' }) {
   }
   dlg.innerHTML = `${h}${nachpruefungHtml()}<form method="dialog" class="dlg-knoepfe">${D ? '<button class="btn" value="details" id="einlesen-details">Alle Dateien im Eingang</button>' : ''}<button class="btn primary" value="ok">OK</button></form>`;
   dlg.querySelector('#einlesen-details')?.addEventListener('click', () => setTimeout(() => { setze({ tab: 'konten' }); springe('.eingang'); }, 0));
+  hochladenBinden(dlg);
   if (!dlg.open) dlg.showModal();
+}
+
+// Handy (ohne Einlese-Dienst): gewählte Dateien in den Eingang in Google Drive legen. Ist die Anmeldung abgelaufen, erst
+// „Mit Google verbinden“ (braucht einen eigenen Klick, sonst blockiert der Browser das Anmeldefenster).
+function hochladenBinden(dlg) {
+  const inp = dlg.querySelector('#ein-datei'), st = dlg.querySelector('#ein-status');
+  if (!inp || !st) return;
+  let warte = [];
+  const los = async () => {
+    const fs = warte;
+    st.textContent = fs.length === 1 ? `${fs[0].name} wird hochgeladen …` : `${fs.length} Dateien werden hochgeladen …`;
+    try {
+      for (const f of fs) { await Q.eingangHochladen(f.name, f); warte = warte.filter((x) => x !== f); }
+      st.innerHTML = `<span class="pos">✓ ${fs.length === 1 ? `${esc(fs[0].name)} liegt` : `${fs.length} Dateien liegen`} im Eingang.</span> Dein PC übernimmt sie beim nächsten Durchgang (spätestens nach 30 Minuten); danach hier ↻.`;
+    } catch (e) {
+      if (!e.auth) { st.innerHTML = `<span class="neg">${esc(e.message || 'Hochladen fehlgeschlagen')}</span>`; return; }
+      st.innerHTML = '<button class="btn" type="button" id="ein-verbinden">Mit Google verbinden und hochladen</button>';
+      st.querySelector('#ein-verbinden').onclick = async () => { try { await Q.anmelden(); los(); } catch (x) { st.innerHTML = `<span class="neg">${esc(x.message)}</span>`; } };
+    }
+  };
+  inp.onchange = () => { warte = [...inp.files]; inp.value = ''; if (warte.length) los(); };
 }
 
 async function driveHolen(interaktiv) {

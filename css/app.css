@@ -1760,3 +1760,7 @@ button.ge-hz:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 .st-dlg-fuss > * { min-width: 0; }
 .st-dlg-fuss label { display: flex; align-items: center; gap: 8px; }
 .st-dlg-fuss label select { flex: 1; min-width: 0; margin-left: 0; }
+
+/* Handy: Datei in den Eingang legen (Dialog „Daten einlesen“) */
+.ein-hoch { margin: 14px 0 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ein-hoch .btn { cursor: pointer; }
