@@ -4037,11 +4037,23 @@ function standZeigen() {
   const j = D.j;
   // zwei Zeilen: Datenstand, darunter die Versionsnummer (steht nur in sw.js – einmal lesen)
   const zeigen = () => { $('#stand').innerHTML = `<span>${NUM.format(D.rows.length)} Buchungen · ${dde(D.von)} – ${dde(D.bis)}</span>${appVersion ? `<small>Version ${esc(appVersion)}</small>` : ''}${quelle?.nichtGespeichert ? '<small class="neg">offline nicht verfügbar (Gerätespeicher)</small>' : ''}`; };
+  // Einstellungen-Menü (auch am Handy sichtbar): Version, die auf diesem Gerät läuft (Speicher des Service Workers),
+  // und ob im Netz schon eine neuere bereitsteht
+  const versionMenue = (lauf, netz) => {
+    const el = $('#menu-version');
+    if (!el || !(lauf || netz)) return;
+    el.textContent = `App-Version ${lauf || netz}${lauf && netz && lauf !== netz ? ` – neue Version ${netz} ist bereit: App ganz schließen und neu öffnen.` : ''}`;
+    el.hidden = false;
+  };
   zeigen();
-  if (!appVersion) fetch('sw.js', { cache: 'no-store' }).then((r) => r.text()).then((t) => {
-    const m = /VERSION = '([^']+)'/.exec(t);
-    if (m && D) { appVersion = m[1]; zeigen(); }
-  }).catch(() => {});
+  if (!appVersion) Promise.all([
+    (window.caches ? caches.keys() : Promise.resolve([])).then((ks) => ks.find((k) => k.startsWith('finanzen-dash-'))?.slice(14) || '').catch(() => ''),
+    fetch('sw.js', { cache: 'no-store' }).then((r) => r.text()).then((t) => /VERSION = '([^']+)'/.exec(t)?.[1] || '').catch(() => ''),
+  ]).then(([lauf, netz]) => {
+    if (!D || !(lauf || netz)) return;
+    appVersion = lauf || netz; zeigen(); versionMenue(lauf, netz);
+  });
+  else versionMenue(appVersion, '');
   const mail = Q.kontoEmail?.();
   const herkunft = { drive: `aus Google Drive${mail ? ` (${mail})` : ''}`, pc: `aus der verknüpften Datei ${quelle.name} auf diesem PC`, datei: `aus der Datei ${quelle.name}`, lokal: 'lokale Testdaten' }[quelle.quelle] || '';
   const erstellt = j.erstellt ? `${dde(j.erstellt.slice(0, 10))}, ${j.erstellt.slice(11, 16)} Uhr` : '';
