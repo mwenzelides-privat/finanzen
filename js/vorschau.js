@@ -448,7 +448,9 @@ export function vorschauSeite(h) {
   entPruefen(v0);
   const v = v0?.monate?.length ? mitOptionen(mitAuswahl(v0)) : v0;
   if (!v?.monate?.length) {
-    return `<div class="cp bx">${H.bxKopf('Vorschau','Die Vorschau ist noch nicht berechnet.', 'Sie entsteht am PC beim nächsten Einlesen (vorschau_daten.py).')}</div>`;
+    const er = D.j?.erstellt || '', alt = er && (Date.now() - Date.parse(er.slice(0, 10))) / 864e5 > 2;
+    return `<div class="cp bx">${H.bxKopf('Vorschau', alt ? 'Diese Daten sind zu alt für die Vorschau.' : 'Die Vorschau ist noch nicht berechnet.',
+      alt ? `Auf diesem Gerät liegt die Kopie vom ${H.dde(er.slice(0, 10))}. Lade oben über „Daten laden“ (oder ⋯ › Daten einlesen) die neuesten Daten aus Google Drive.` : 'Sie entsteht am PC beim nächsten Einlesen (vorschau_daten.py).')}</div>`;
   }
   const G = gerundet(v), M = v.monate, [ka, kb] = kernVon(v), n = kb - ka + 1, J = jahrVon(v);
   const js = (a) => jahrSumme(v, a);   // nur Januar–Dezember

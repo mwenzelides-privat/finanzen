@@ -4207,7 +4207,7 @@ async function datenNeuLaden(fragen) {
     if (quelle?.quelle === 'pc') { const neu = await Q.pcLaden(quelle, fragen); erlaubnisBalken(false); if (neu) anzeigen(neu); return { neu: !!neu }; }
     if (quelle?.quelle === 'drive') {
       if (!Q.hatToken()) { if (!fragen) return { neu: false, fehler: 'nicht bei Google angemeldet' }; await Q.anmelden(); }
-      const neu = await Q.driveLaden(quelle); if (neu) anzeigen(neu); return { neu: !!neu };
+      const neu = await Q.driveLaden(quelle); driveBalken(false); if (neu) anzeigen(neu); return { neu: !!neu };
     }
     if (quelle?.quelle === 'lokal') { const neu = await Q.lokalLaden(); if (neu && neu.text !== quelle.text) { anzeigen(neu); return { neu: true }; } return { neu: false }; }
   } catch (e) { if (e.erlaubnis) erlaubnisBalken(true); else if (fragen) toast(e.message); return { neu: false, fehler: e.message || 'unbekannter Fehler' }; }
@@ -4339,18 +4339,33 @@ function hochladenBinden(dlg) {
   inp.onchange = () => { warte = [...inp.files]; inp.value = ''; if (warte.length) los(); };
 }
 
+// Hinweisbalken oben (Handy/Google Drive): Die Google-Anmeldung gilt nur eine Stunde. Ist sie abgelaufen, zeigt die App
+// beim Öffnen die auf dem Gerät gespeicherte Kopie – ohne diesen Balken sähe man nicht, dass sie alt sein kann.
+function driveBalken(an, fehler) {
+  let b = $('#drive-balken');
+  if (!an) { b?.remove(); return; }
+  const erstellt = D?.j?.erstellt ? `${dde(D.j.erstellt.slice(0, 10))}, ${D.j.erstellt.slice(11, 16)} Uhr` : '';
+  if (!b) { b = document.createElement('div'); b.id = 'drive-balken'; b.className = 'balken'; $('#dash').prepend(b); }
+  b.innerHTML = `<div><b>Neueste Daten aus Google Drive laden?</b>
+    <div class="klein">Du siehst die Kopie auf diesem Gerät${erstellt ? ` vom ${erstellt}` : ''}. Die Google-Anmeldung gilt nur eine Stunde – ein Tipp genügt, dann lädt die App die neuesten Daten.${fehler ? ` <span class="neg">${esc(fehler)}</span>` : ''}</div></div>
+    <button class="btn primary">Daten laden</button>`;
+  b.querySelector('button').onclick = () => driveHolen(true).catch((e) => driveBalken(true, e.message));
+}
+
 async function driveHolen(interaktiv) {
   const btn = $('#btn-neu');
   btn.classList.add('dreht');
   try {
-    if (!Q.hatToken()) { if (!interaktiv) return; await Q.anmelden(); }
+    if (!Q.hatToken()) { if (!interaktiv) { driveBalken(true); return; } await Q.anmelden(); }
     const neu = await Q.driveLaden(quelle);
+    driveBalken(false);
     if (neu) { anzeigen(neu); if (interaktiv || quelle) toast('Neue Daten geladen.'); }
     else if (interaktiv) toast('Die Daten sind aktuell.');
     return true;
   } catch (e) {
-    if (e.auth && interaktiv) { try { await Q.anmelden(); return driveHolen(false); } catch (e2) { toast(e2.message); } }
+    if (e.auth && interaktiv) { try { await Q.anmelden(); return driveHolen(false); } catch (e2) { toast(e2.message); driveBalken(true, e2.message); } }
     else if (interaktiv) throw e;
+    else driveBalken(true);
   } finally { btn.classList.remove('dreht'); }
 }
 
