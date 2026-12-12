@@ -48,10 +48,12 @@ export function depot(H) {
     // ausgezahlt = Verkaufserlöse + Ausschüttungen/Zinsen; Wert heute = Kurswert laut Depot-Datei, sonst Einstand (berechnet)
     const aus = (p.entnommen || 0) + (p.ertraege || 0), nach = k && p.nach ? (p.nach.kauf || 0) - (p.nach.verkauf || 0) : 0;
     // mit Kurswert: Kurswert zum Stichtag + Käufe minus Verkäufe danach (Einstand, noch ohne Kurs)
-    const wertHeute = k ? Math.max(0, k.kurswert + nach) : Math.max(0, basis);
+    // nach dem Stichtag komplett verkauft (Stück laut Auszug + gekauft − verkauft = 0): kein Restwert, auch wenn der Erlös vom Kurswert abweicht
+    const ausverkauft = !!k && p.nach?.stueck != null && p.nach.stueck <= 1e-6;
+    const wertHeute = ausverkauft ? 0 : k ? Math.max(0, k.kurswert + nach) : Math.max(0, basis);
     // Ergebnis nur mit belegtem Wert: Kurswert, oder ganz verkauft (Stück 0 laut Buchungen; ohne Stück: mehr entnommen als eingezahlt)
     const leer = !k && (p.stueck === 0 || !!nichtImAuszug), ergebnis = k || leer || verkauft ? wertHeute + aus - (p.eingezahlt || 0) : null;
-    return { ...p, name: p.name || p.isin, netto, verkauft, basis, kurs: k, aus, wertHeute: leer ? 0 : wertHeute, leer, nichtImAuszug, nachAuszug, ergebnis: leer ? aus - (p.eingezahlt || 0) : ergebnis,
+    return { ...p, name: p.name || p.isin, netto, verkauft, basis, kurs: k, aus, ausverkauft, wertHeute: leer ? 0 : wertHeute, leer, nichtImAuszug, nachAuszug, ergebnis: leer ? aus - (p.eingezahlt || 0) : ergebnis,
       gewinn: k && p.einstand != null ? k.kurswert - p.einstand : null };
   });
   // Papiere aus der Depot-Datei ohne eine einzige Buchung (z. B. vor Beginn der Daten gekauft)
@@ -114,7 +116,7 @@ export function depotKarte(H) {
   const rE = alle.map((p) => (p.nurKurs ? null : r0(p.eingezahlt))), rA = alle.map((p) => (p.nurKurs ? null : r0(p.aus)));
   // Wert heute nur, wo er belegt ist (Kurswert oder ganz verkauft = 0); Einstand ist kein Wert, er steht nur klein daneben
   const belegt = (p) => p.nurKurs || p.kurs || p.leer || p.verkauft;
-  const rW = alle.map((p) => (!belegt(p) ? null : p.kurs ? Math.max(0, r0(p.kurs.kurswert) + r0(p.nach?.kauf) - r0(p.nach?.verkauf)) : r0(p.wertHeute)));
+  const rW = alle.map((p) => (!belegt(p) ? null : p.ausverkauft ? 0 : p.kurs ? Math.max(0, r0(p.kurs.kurswert) + r0(p.nach?.kauf) - r0(p.nach?.verkauf)) : r0(p.wertHeute)));
   const rG = alle.map((p, i) => (p.nurKurs || p.ergebnis == null ? null : rW[i] + rA[i] - rE[i]));
   const wertBelegt = sumR(rW), ergSumme = sumR(rG), eSum = sumR(rE), aSum = sumR(rA);
   const kursText = k ? `Kurswerte laut Depotauszug ${kursQuelle(H, k)}` : 'Wert = Einstand, kein Kurswert';
@@ -148,7 +150,7 @@ export function depotKarte(H) {
     <li>Alles in den Ordner 10 Finanzen › Eingang legen und am PC die Aktualisierung laufen lassen.</li></ol>
     <p>Danach zeigt jede Zeile Kurswert und Ergebnis; eine neuere Datei desselben Depots ersetzt die ältere.</p></div>`;
 
-  const wertZelle = (p, i) => p.kurs ? `${eur0(rW[i])}<small>Kurswert ${p.nach?.kauf || p.nach?.verkauf ? `${eur0(p.kurs.kurswert)} ` : ''}per ${dde(p.kurs.tag || k.stichtag)}${p.nach?.kauf ? ` + danach gekauft ${eur0(p.nach.kauf)} (Einstand)` : ''}${p.nach?.verkauf ? ` − danach verkauft ${eur0(p.nach.verkauf)}` : ''}</small>`
+  const wertZelle = (p, i) => p.ausverkauft ? `${eur0(0)}<small>komplett verkauft am ${dde(p.letzte)} (Stück laut Auszug ${dde(p.kurs.tag || k.stichtag)} und Buchungen danach)</small>` : p.kurs ? `${eur0(rW[i])}<small>Kurswert ${p.nach?.kauf || p.nach?.verkauf ? `${eur0(p.kurs.kurswert)} ` : ''}per ${dde(p.kurs.tag || k.stichtag)}${p.nach?.kauf ? ` + danach gekauft ${eur0(p.nach.kauf)} (Einstand)` : ''}${p.nach?.verkauf ? ` − danach verkauft ${eur0(p.nach.verkauf)}` : ''}</small>`
     : p.leer ? `${eur0(0)}<small>${p.nichtImAuszug ? `verkauft – nicht mehr im Depotauszug per ${dde(p.nichtImAuszug)}` : 'verkauft (Stück 0)'}</small>`
     : p.verkauft ? `${eur0(0)}<small>verkauft (angenommen: mehr ausgezahlt als eingezahlt)</small>`
     : `<span class="muted">fehlt</span><small>${p.nachAuszug ? 'nach dem letzten Depotauszug gekauft' : 'kein Kurswert'} · bezahlt ${eur0(p.wertHeute)}</small>`;
