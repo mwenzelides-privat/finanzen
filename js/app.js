@@ -2834,7 +2834,9 @@ function eingangHtml() {
   const e = D.j.eingang;
   const hilfe = `Neue Kontodaten – Finanzguru-Export, WISO/Buhl-Buchungsliste, Umsätze der Bank als CSV oder PDF, andere Excel-/CSV-Tabellen –
     einfach in Google Drive in <b>10 Finanzen › Eingang</b> legen, auch vom Handy. Der PC prüft alle 30 Minuten, rechnet Doppeltes heraus
-    (auch wenn du denselben Zeitraum mehrmals schickst, z. B. Mitte und Ende des Monats) und aktualisiert die App. Übernommene Dateien wandern nach <i>Eingang › verarbeitet</i>.`;
+    (auch wenn du denselben Zeitraum mehrmals schickst, z. B. Mitte und Ende des Monats) und aktualisiert die App. Übernommene Dateien wandern nach <i>Eingang › verarbeitet</i>.
+    <br>Auch PDF-Belege liest der PC: Gehaltsabrechnung und Monatsübersicht (kommen in den Ordner Gehalt), Lohnsteuerbescheinigung, Kreditvertrag,
+    Rechnung (Verkäufer, Datum, Gesamtbetrag – mit der passenden Buchung; abgelegt unter Rechnungen) und die easybank-Transaktionsansicht.`;
   if (!e?.dateien?.length) return `<details class="eingang"><summary><b>Dateien im Eingang</b> <span class="muted">· so kommen neue Daten in die App</span></summary><p class="muted klein">${hilfe}</p></details>`;
   const je = new Map();
   for (const b of e.dateien) {
