@@ -11,6 +11,20 @@ function loadXlsx() {
   });
 }
 
+// Excel mit Formatierung (Farben, Fettdruck, Rahmen, Gruppierung): SheetJS-Ausgabe mit Stilen (xlsx-js-style)
+const XLSX_STIL_SRC = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
+let stilLaden = null;
+export function excelMitFormat() {
+  if (window.XLSX && window.__xlsxStil) return Promise.resolve(window.XLSX);
+  stilLaden ??= new Promise((res, rej) => {
+    const s = Object.assign(document.createElement('script'), { src: XLSX_STIL_SRC, async: true });
+    s.onload = () => { window.__xlsxStil = true; res(window.XLSX); };
+    s.onerror = () => { stilLaden = null; rej(new Error('Excel-Export konnte nicht geladen werden (keine Internetverbindung?). PDF geht auch.')); };
+    document.head.append(s);
+  });
+  return stilLaden;
+}
+
 // spalten: [{ titel, typ: 'text' | 'datum' | 'euro' | 'zahl', breite }]; zeilen: Arrays (Datum als 'YYYY-MM-DD', Euro als Zahl)
 export async function alsExcel(dateiname, blatt, spalten, zeilen) {
   return alsExcelMappe(dateiname, [{ blatt, spalten, zeilen }]);

@@ -160,3 +160,8 @@ details.vs-mehr > summary { cursor: pointer; color: var(--muted); font-size: 13p
   .vs-d3 .vs-pos .vs-n { padding-left: 12px; }
   .vs-d3 td, .vs-d3 thead th:not(.vs-n) { padding-left: 4px; padding-right: 4px; min-width: 0; }
 }
+
+.vs-dl { display: inline-flex; gap: 6px; }
+.vs-tab .vs-summe th, .vs-tab .vs-summe td { font-weight: 600; border-top: 1px solid var(--border-strong, var(--border)); }
+.vs-tab .vs-ks-e th, .vs-tab .vs-ks-e td { border-bottom: 2px solid var(--accent, #1b4d37); }
+.vs-tab .vs-sonst th { font-style: italic; }

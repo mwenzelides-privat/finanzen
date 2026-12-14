@@ -338,8 +338,14 @@ function tabelleHtml(v, G) {
   const alt = v.alt || {};
   const kopf = `<tr><th class="vs-n" scope="col">Rubrik und Posten</th>${M.map((k, i) => `<th scope="col" class="${rc(i)}"${alt[k] ? ` title="festgehaltener Plan vom ${H.dde(alt[k])} – Ist unter „Plan und Ist“"` : ''}>${H.monKurz(k)}${alt[k] ? '<small class="vs-altm">Plan</small>' : ''}</th>`).join('')}<th scope="col" class="vs-s">Jahr ${jahrVon(v)}</th></tr>`;
   const zellen = (werte) => { const s = jahrSumme(v, werte); return werte.map((x, i) => `<td class="${rc(i)}${x < 0 ? ' neg' : ''}">${e0(x)}</td>`).join('') + `<td class="vs-s${s < 0 ? ' neg' : ''}">${e0(s)}</td>`; };
-  let body = '';
-  for (const [b, titel] of [['ein', 'Einnahmen'], ['aus', 'Ausgaben']]) {
+  // Kontostand je Monat (frei verfügbar): Anfang + Einnahmen = verfügbar; − Ausgaben = Ende (wie bedarfRechnen)
+  const K = bedarfRechnen(v, G), kz = new Map((K?.zeilen || []).filter((z) => !z.rest).map((z) => [z.i, z]));
+  const jz = (K?.zeilen || []).filter((z) => !z.rest && z.i >= ka && z.i <= kb);
+  const stand = (f, t, cls, tip, jahr) => `<tr class="vs-ks ${cls}"><th scope="row" class="vs-n" title="${H.esc(tip)}">${t}</th>${M.map((_, i) => { const z = kz.get(i), x = z ? f(z) : null;
+    return `<td class="${rc(i)}${x != null && x < 0 ? ' neg' : ''}">${x == null ? '' : pm0(x)}</td>`; }).join('')}<td class="vs-s${jahr != null && jahr < 0 ? ' neg' : ''}">${jahr == null ? '' : pm0(jahr)}</td></tr>`;
+  let body = K ? stand((z) => z.anf, 'Kontostand am Monatsanfang', '', 'Frei verfügbar am Monatsanfang = Kontostand am Ende des Vormonats', jz[0]?.anf) : '';
+  for (const [b, titel] of [['ein', '+ Einnahmen'], ['aus', '− Ausgaben']]) {
+    if (b === 'aus' && K) body += stand((z) => z.anf + z.ein, '= verfügbar', 'vs-summe', 'Kontostand am Monatsanfang + Einnahmen', jz.length ? jz[0].anf + jz.reduce((t, z) => t + z.ein, 0) : null);
     body += `<tr class="vs-ber"><th scope="row" class="vs-n">${titel}</th>${zellen(G.ber[b])}</tr>`;
     for (const r of v.rubriken.filter((x) => x.bereich === b)) {
       const auf = offen.has(r.key);
@@ -362,59 +368,196 @@ function tabelleHtml(v, G) {
       }
     }
   }
-  body += `<tr class="vs-erg"><th scope="row" class="vs-n">Ergebnis</th>${zellen(G.erg)}</tr>`;
-  // Kontostand je Monat (frei verfügbar): am Monatsende nach dem Gehalt und der tiefste Stand vorher
-  const K = bedarfRechnen(v, G), kz = new Map((K?.zeilen || []).filter((z) => !z.rest).map((z) => [z.i, z]));
-  const stand = (f, t, cls, tip) => `<tr class="vs-ks ${cls}"><th scope="row" class="vs-n" title="${H.esc(tip)}">${t}</th>${M.map((_, i) => { const z = kz.get(i), x = z ? f(z) : null;
-    return `<td class="${rc(i)}${x != null && x < 0 ? ' neg' : ''}">${x == null ? '' : pm0(x)}</td>`; }).join('')}<td class="vs-s"></td></tr>`;
-  if (K) body += stand((z) => z.ende, 'Kontostand am Monatsende', 'vs-ks-e', 'Frei verfügbar: Stand am Monatsanfang + Ergebnis des Monats');
+  if (K) body += stand((z) => z.ende, '= Kontostand am Monatsende', 'vs-ks-e', 'verfügbar − Ausgaben', jz.at(-1)?.ende);
   const r0 = K?.zeilen[0]?.rest ? K.zeilen[0] : null;
-  const fuss = K ? `<p class="muted klein vs-ks-fuss">Kontostand: frei verfügbar am ${H.dde(H.D().bis)} ${e0(K.start)}${r0 ? ` · Rest ${H.esc(H.monLang(r0.k))}: ${r0.aus ? `−${e0(r0.aus)} Abbuchungen, Lebenshaltung und eigene Posten` : 'keine Abbuchungen mehr'}${r0.ein ? `, +${e0(r0.ein)} Gehalt und Eingänge` : ', kein Gehalt mehr in diesem Monat'} = ${pm0(r0.ende)} am Monatsende` : ''} · dann je Monat + Ergebnis.</p>` : '';
+  const fuss = K ? `<p class="muted klein vs-ks-fuss">Kontostand: frei verfügbar am ${H.dde(H.D().bis)} ${e0(K.start)}${r0 ? ` · Rest ${H.esc(H.monLang(r0.k))}: ${r0.aus ? `−${e0(r0.aus)} Abbuchungen, Lebenshaltung und eigene Posten` : 'keine Abbuchungen mehr'}${r0.ein ? `, +${e0(r0.ein)} Gehalt und Eingänge` : ', kein Gehalt mehr in diesem Monat'} = ${pm0(r0.ende)} am Monatsende` : ''} · dann je Monat: Anfang + Einnahmen = verfügbar, − Ausgaben = Ende.</p>` : '';
   return `<div class="vs-scroll" tabindex="0" aria-label="Tabelle: Monate nebeneinander, seitlich verschiebbar"><table class="vs-tab"><thead>${kopf}</thead><tbody>${body}</tbody></table></div>${fuss}`;
 }
 
-// Diesen und die nächsten zwei Monate: geplant, Ist, Aussicht (v.drei, gerechnet am PC – dieselben Zahlen wie
-// Vorschau-3-Monate.xlsx). Ganze Euro; Bereichs-, Ergebnis- und Kontostand-Zeilen aus den gezeigten Zahlen.
-function dreiHtml(v) {
+// Diesen und die nächsten zwei Monate: geplant, Ist, Aussicht (v.drei, gerechnet am PC). Ein Modell für Ansicht,
+// Excel und PDF – überall dieselben Zahlen. Rechnung von oben nach unten: Kontostand am Monatsanfang + Einnahmen
+// (+ Depot, Umbuchungen und Sonstiges) = verfügbar; − Ausgaben = Kontostand am Monatsende. Ganze Euro, Summen aus den
+// gezeigten Zahlen.
+function dreiModell(v) {
   const d = v.drei;
-  if (!d?.rubriken?.length) return '';
+  if (!d?.rubriken?.length) return null;
   const M = d.monate, L = d.laufend, K = d.konto;
-  // Spalten: laufender Monat geplant | Ist | Aussicht, danach je Monat geplant
+  const spalten = L
+    ? [{ m: M[0], t: 'geplant' }, { m: M[0], t: `Ist bis ${H.dde(d.bis).slice(0, 6)}` }, { m: M[0], t: 'Aussicht' }, ...M.slice(1).map((m) => ({ m, t: 'geplant' }))]
+    : M.map((m) => ({ m, t: 'geplant' }));
+  const nS = spalten.length;
   const sp = (x) => (L ? [x.plan[0], x.ist, x.aussicht[0], ...x.plan.slice(1)] : x.plan);
-  const nS = L ? M.length + 2 : M.length;
-  const td = (x, fett = false) => `<td class="${x != null && x < 0 ? 'neg' : ''}${fett ? ' vs-f' : ''}">${x == null ? '' : e0(x)}</td>`;
-  const tdpm = (x) => `<td class="${x != null && x < 0 ? 'neg' : ''}">${x == null ? '' : pm0(x)}</td>`;
+  const spP = (p) => (L ? [p.plan[0], p.ist, p.aussicht, ...p.plan.slice(1)] : p.plan);
+  const rub = (b) => d.rubriken.filter((x) => x.bereich === b);
+  const sum = (b) => Array.from({ length: nS }, (_, c) => rub(b).reduce((t, x) => t + (sp(x)[c] || 0), 0));
+  const ein = sum('ein'), aus = sum('aus');
+  const sonst = Array(nS).fill(0); if (L) { sonst[1] = K.sonst; sonst[2] = K.sonst; }
+  const anf = Array(nS), verf = Array(nS), ende = Array(nS);
+  for (let c = 0; c < nS; c++) {
+    anf[c] = (L && c <= 2) || c === 0 ? K.anfang : ende[L && c === 3 ? 2 : c - 1];
+    verf[c] = anf[c] + ein[c] + sonst[c];
+    ende[c] = verf[c] - aus[c];
+  }
+  const rz = (x) => ({ art: 'rub', key: `d3:${x.key}`, name: x.name, w: sp(x),
+    posten: x.posten.map((p) => ({ name: p.name, weg: p.weg, w: spP(p), unklar: L && p.ist == null })) });
+  const zeilen = [{ art: 'ks', name: 'Kontostand am Monatsanfang', w: anf, vz: true },
+    { art: 'ber', name: '+ Einnahmen', w: ein }, ...rub('ein').map(rz)];
+  if (sonst.some((x) => x)) zeilen.push({ art: 'sonst', name: '+ Depot, Umbuchungen und Sonstiges', w: sonst.map((x, c) => (L && (c === 1 || c === 2) ? x : null)), vz: true,
+    tip: 'Buchungen, die weder Einnahme noch Ausgabe sind – z. B. der Verkauf im Depot Oskar' });
+  zeilen.push({ art: 'sum', name: '= verfügbar', w: verf, vz: true },
+    { art: 'ber', name: '− Ausgaben', w: aus }, ...rub('aus').map(rz),
+    { art: 'ende', name: '= Kontostand am Monatsende', w: ende, vz: true, zusatz: L ? 'Ist: heute' : '' });
+  const darin = (K.darin || []).map((x) => `${x.name} ${pm0(x.c)}`).join(', ');
+  const fuss = [L ? `Ist = Buchungen deiner eigenen Konten bis ${H.dde(d.bis)}` : '', L ? 'Aussicht = Ist + was laut Plan diesen Monat noch kommt' : '',
+    'Kontostand frei verfügbar (ohne Mietkaution, Kinder- und Gemeinschaftskonten)', L && darin ? `in „Depot, Umbuchungen und Sonstiges“ u. a.: ${darin}` : '',
+    'Ausgaben positiv geschrieben, ganze Euro, Summen aus den gezeigten Zahlen'].filter(Boolean);
+  return { d, L, M, spalten, zeilen, fuss };
+}
+
+const KL = { ks: 'vs-ks', ber: 'vs-ber', sonst: 'vs-pos vs-sonst', sum: 'vs-ks vs-summe', ende: 'vs-ks vs-ks-e' };
+function dreiHtml(v) {
+  const md = dreiModell(v);
+  if (!md) return '';
+  const { L, M, spalten, zeilen, d } = md;
+  const td = (x, vz, fett) => `<td class="${x != null && x < 0 ? 'neg' : ''}${fett ? ' vs-f' : ''}">${x == null ? '' : vz ? pm0(x) : e0(x)}</td>`;
   const kopf = L
     ? `<tr><th class="vs-n" rowspan="2" scope="col">Rubrik</th><th colspan="3" scope="colgroup" class="vs-d3-l">${H.monKurz(M[0])} <small>läuft</small></th>${M.slice(1).map((k) => `<th rowspan="2" scope="col">${H.monKurz(k)}<small>geplant</small></th>`).join('')}</tr>
        <tr><th scope="col" class="vs-d3-l">geplant</th><th scope="col">Ist bis ${H.dde(d.bis).slice(0, 6)}</th><th scope="col">Aussicht</th></tr>`
-    : `<tr><th class="vs-n" scope="col">Rubrik</th>${M.map((k) => `<th scope="col">${H.monKurz(k)}<small>geplant</small></th>`).join('')}</tr>`;
-  const sum = (b) => Array.from({ length: nS }, (_, c) => d.rubriken.filter((x) => x.bereich === b).reduce((t, x) => t + (sp(x)[c] || 0), 0));
-  const ein = sum('ein'), aus = sum('aus'), erg = ein.map((x, c) => x - aus[c]);
-  // Kontostand: Anfang + Ergebnis + Umbuchungen und Sonstiges (nur Ist und Aussicht des laufenden Monats) = Ende
-  const sonst = Array(nS).fill(0); if (L) { sonst[1] = K.sonst; sonst[2] = K.sonst; }
-  const anf = Array(nS), ende = Array(nS);
-  for (let c = 0; c < nS; c++) {
-    anf[c] = L && c <= 2 ? K.anfang : c === 0 ? K.anfang : ende[L && c === 3 ? 2 : c - 1];
-    ende[c] = anf[c] + erg[c] + sonst[c];
-  }
-  let body = `<tr class="vs-ks"><th scope="row" class="vs-n">Kontostand am Monatsanfang</th>${anf.map((x) => tdpm(x)).join('')}</tr>`;
-  for (const [b, titel] of [['ein', 'Einnahmen'], ['aus', 'Ausgaben']]) {
-    body += `<tr class="vs-ber"><th scope="row" class="vs-n">${titel}</th>${(b === 'ein' ? ein : aus).map((x) => td(x, true)).join('')}</tr>`;
-    for (const x of d.rubriken.filter((y) => y.bereich === b)) {
-      const key = `d3:${x.key}`, auf = offen.has(key);
-      body += `<tr class="vs-rub${auf ? ' auf' : ''}"><th scope="row" class="vs-n">${x.posten.length ? `<button class="vs-auf" data-vsrub="${key}" aria-expanded="${auf}"><span class="vs-pfeil" aria-hidden="true">›</span>${H.esc(x.name)}</button>` : H.esc(x.name)}</th>${sp(x).map((w) => td(w)).join('')}</tr>`;
-      if (auf) for (const p of x.posten) {
-        const w = L ? [p.plan[0], p.ist, p.aussicht, ...p.plan.slice(1)] : p.plan;
-        body += `<tr class="vs-pos"><th scope="row" class="vs-n"><span class="vs-pn">${H.esc(p.name)}${p.weg ? ' <small class="muted">nicht mehr geplant</small>' : ''}</span></th>${w.map((y, c) => (L && c === 1 && y == null ? '<td class="muted" title="Buchungen nicht eindeutig zuzuordnen – stehen unter „übrige Buchungen“">?</td>' : td(y))).join('')}</tr>`;
-      }
+    : `<tr><th class="vs-n" scope="col">Rubrik</th>${spalten.map((s) => `<th scope="col">${H.monKurz(s.m)}<small>geplant</small></th>`).join('')}</tr>`;
+  let body = '';
+  for (const z of zeilen) {
+    if (z.art !== 'rub') {
+      body += `<tr class="${KL[z.art]}"><th scope="row" class="vs-n"${z.tip ? ` title="${H.esc(z.tip)}"` : ''}>${H.esc(z.name)}${z.zusatz ? ` <small>(${H.esc(z.zusatz)})</small>` : ''}</th>${z.w.map((x) => td(x, z.vz, z.art === 'ber')).join('')}</tr>`;
+      continue;
+    }
+    const auf = offen.has(z.key);
+    body += `<tr class="vs-rub${auf ? ' auf' : ''}"><th scope="row" class="vs-n">${z.posten.length ? `<button class="vs-auf" data-vsrub="${z.key}" aria-expanded="${auf}"><span class="vs-pfeil" aria-hidden="true">›</span>${H.esc(z.name)}</button>` : H.esc(z.name)}</th>${z.w.map((x) => td(x)).join('')}</tr>`;
+    if (auf) for (const p of z.posten) {
+      body += `<tr class="vs-pos"><th scope="row" class="vs-n"><span class="vs-pn">${H.esc(p.name)}${p.weg ? ' <small class="muted">nicht mehr geplant</small>' : ''}</span></th>${p.w.map((y, c) => (L && c === 1 && y == null ? '<td class="muted" title="Buchungen nicht eindeutig zuzuordnen – stehen unter „übrige Buchungen“">?</td>' : td(y))).join('')}</tr>`;
     }
   }
-  body += `<tr class="vs-erg"><th scope="row" class="vs-n">Ergebnis</th>${erg.map((x) => tdpm(x)).join('')}</tr>`;
-  if (L && K.sonst) body += `<tr class="vs-pos"><th scope="row" class="vs-n" title="Buchungen, die weder Einnahme noch Ausgabe sind – z. B. Verkäufe im Depot Oskar">Depot, Umbuchungen und Sonstiges</th>${sonst.map((x, c) => (c === 1 || c === 2 ? tdpm(x) : '<td></td>')).join('')}</tr>`;
-  body += `<tr class="vs-ks vs-ks-e"><th scope="row" class="vs-n">Kontostand am Monatsende${L ? ' <small>(Ist: heute)</small>' : ''}</th>${ende.map((x) => tdpm(x)).join('')}</tr>`;
-  const darin = (K.darin || []).map((x) => `${H.esc(x.name)} ${pm0(x.c)}`).join(', ');
-  const fuss = `<p class="muted klein">${L ? `Ist = Buchungen deiner eigenen Konten bis ${H.dde(d.bis)} · Aussicht = Ist + was laut Plan diesen Monat noch kommt · ` : ''}Kontostand frei verfügbar (ohne Mietkaution, Kinder- und Gemeinschaftskonten)${L && darin ? ` · in „Depot, Umbuchungen und Sonstiges“ u. a.: ${darin}` : ''} · ganze Euro, Summen aus den gezeigten Zahlen · Excel: Vorschau-3-Monate.xlsx</p>`;
-  return `<div class="vs-scroll" tabindex="0"><table class="vs-tab vs-d3"><thead>${kopf}</thead><tbody>${body}</tbody></table></div>${fuss}`;
+  return `<div class="vs-scroll" tabindex="0"><table class="vs-tab vs-d3"><thead>${kopf}</thead><tbody>${body}</tbody></table></div>
+    <p class="muted klein">${md.fuss.map(H.esc).join(' · ')} · Rubrik antippen: Posten</p>`;
+}
+
+// PDF: alle Rubriken mit ihren Posten, im Druckfenster „Als PDF speichern“
+function dreiPdf(v) {
+  const md = dreiModell(v);
+  if (!md) return;
+  const { L, M, spalten, zeilen, d } = md;
+  const f = (x, vz) => (x == null ? '' : vz ? pm0(x) : e0(x));
+  const td = (x, vz) => `<td class="r${x != null && x < 0 ? ' neg' : ''}">${f(x, vz)}</td>`;
+  const kopf = L
+    ? `<tr><th rowspan="2">Rubrik und Posten</th><th colspan="3" class="c">${H.esc(H.monLang(M[0]))} (läuft)</th>${M.slice(1).map((k) => `<th rowspan="2" class="r">${H.esc(H.monLang(k))}<br><small>geplant</small></th>`).join('')}</tr>
+       <tr>${spalten.slice(0, 3).map((s) => `<th class="r">${H.esc(s.t)}</th>`).join('')}</tr>`
+    : `<tr><th>Rubrik und Posten</th>${spalten.map((s) => `<th class="r">${H.esc(H.monLang(s.m))}<br><small>geplant</small></th>`).join('')}</tr>`;
+  let body = '';
+  for (const z of zeilen) {
+    if (z.art !== 'rub') { body += `<tr class="${z.art}"><td>${H.esc(z.name)}${z.zusatz ? ` <small>(${H.esc(z.zusatz)})</small>` : ''}</td>${z.w.map((x) => td(x, z.vz)).join('')}</tr>`; continue; }
+    body += `<tr class="rub"><td>${H.esc(z.name)}</td>${z.w.map((x) => td(x)).join('')}</tr>`;
+    for (const p of z.posten) body += `<tr class="pos"><td>${H.esc(p.name)}${p.weg ? ' <small>(nicht mehr geplant)</small>' : ''}</td>${p.w.map((y, c) => (L && c === 1 && y == null ? '<td class="r">?</td>' : td(y))).join('')}</tr>`;
+  }
+  const titel = `Vorschau ${H.monLang(M[0])} bis ${H.monLang(M.at(-1))}`;
+  const html = `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>${H.esc(titel)}</title><style>
+    @page { size: A4; margin: 14mm 12mm 16mm; }
+    body { font: 10px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1a1a1a; margin: 0; }
+    h1 { font-size: 16px; margin: 0 0 2px; color: #1B4D37; } .f { color: #555; margin: 0 0 10px; }
+    table { width: 100%; border-collapse: collapse; }
+    th { font-weight: 600; color: #333; background: #EEF4F0; border-bottom: 1px solid #999; padding: 4px; text-align: left; vertical-align: bottom; }
+    td { border-bottom: 1px solid #e3e3e3; padding: 3px 4px; }
+    .r { text-align: right; white-space: nowrap; } .c { text-align: center; } .neg { color: #b3401a; } small { color: #666; font-weight: 400; }
+    tr { break-inside: avoid; } thead { display: table-header-group; }
+    tr.ks td, tr.sum td, tr.ende td { font-weight: 700; background: #f4f6f5; border-top: 1px solid #999; }
+    tr.ende td { border-bottom: 2px solid #1B4D37; } tr.ber td { font-weight: 700; padding-top: 7px; }
+    tr.rub td { font-weight: 600; } tr.pos td { color: #444; font-size: 9px; } tr.pos td:first-child { padding-left: 16px; }
+    tr.sonst td { font-style: italic; }
+    .fuss { color: #666; margin-top: 8px; }
+  </style></head><body>
+    <h1>${H.esc(titel)}</h1>
+    <p class="f">Daten bis ${H.dde(d.bis)} · Rechnung vom ${H.dde(v.erstellt.slice(0, 10))}, ${v.erstellt.slice(11, 16)} Uhr · Kontostand am Monatsanfang + Einnahmen = verfügbar; − Ausgaben = Kontostand am Monatsende</p>
+    <table><thead>${kopf}</thead><tbody>${body}</tbody></table>
+    <p class="fuss">${md.fuss.map(H.esc).join(' · ')}<br>Erstellt am ${H.dde(H.heuteLokal())} aus der App Finanzen</p>
+  </body></html>`;
+  const fr = Object.assign(document.createElement('iframe'), { title: 'PDF' });
+  fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  document.body.append(fr);
+  const doc = fr.contentDocument;
+  doc.open(); doc.write(html); doc.close();
+  setTimeout(() => { fr.contentWindow.focus(); fr.contentWindow.print(); setTimeout(() => fr.remove(), 60000); }, 200);
+}
+
+// Excel: formatiert (Kopf grün, Rubriken fett, Posten eingerückt und gruppiert, Summenzeilen als Formeln)
+async function dreiExcel(v) {
+  const md = dreiModell(v);
+  if (!md) return;
+  const X = await H.excelMitFormat();
+  const { L, M, spalten, zeilen, d } = md;
+  const n = spalten.length, GR = '1B4D37', HELL = 'EEF4F0', RAND = { style: 'thin', color: { rgb: 'B7C9BF' } };
+  const EUR = '#,##0 "€";[Red]-#,##0 "€";"–"', EURV = '+#,##0 "€";[Red]-#,##0 "€";"±0 €"';
+  const ws = {}, rows = [], merges = [];
+  const set = (r, c, cell) => { ws[X.utils.encode_cell({ r, c })] = cell; };
+  const A = (c) => X.utils.encode_col(c);
+  const titel = `Vorschau ${H.monLang(M[0])} bis ${H.monLang(M.at(-1))}`;
+  set(0, 0, { t: 's', v: titel, s: { font: { bold: true, sz: 14, color: { rgb: GR } } } });
+  set(1, 0, { t: 's', v: `Daten bis ${H.dde(d.bis)} · Kontostand am Monatsanfang + Einnahmen = verfügbar; − Ausgaben = Kontostand am Monatsende`, s: { font: { sz: 9, color: { rgb: '666666' } } } });
+  const kopfS = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: GR } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true } };
+  let r = 3;
+  set(r, 0, { t: 's', v: 'Rubrik und Posten', s: { ...kopfS, alignment: { horizontal: 'left', vertical: 'center' } } });
+  set(r + 1, 0, { t: 's', v: '', s: kopfS });
+  merges.push({ s: { r, c: 0 }, e: { r: r + 1, c: 0 } });
+  spalten.forEach((s, c) => {
+    set(r, c + 1, { t: 's', v: H.monLang(s.m) + (L && c < 3 ? ' (läuft)' : ''), s: kopfS });
+    set(r + 1, c + 1, { t: 's', v: s.t, s: kopfS });
+  });
+  if (L) merges.push({ s: { r, c: 1 }, e: { r, c: 3 } });
+  r += 2;
+  const erste = r, zeileVon = {};
+  const stil = (art) => ({
+    ks: { font: { bold: true }, fill: { fgColor: { rgb: 'F4F6F5' } }, border: { top: RAND } },
+    sum: { font: { bold: true }, fill: { fgColor: { rgb: 'F4F6F5' } }, border: { top: RAND } },
+    ende: { font: { bold: true, color: { rgb: GR } }, fill: { fgColor: { rgb: HELL } }, border: { top: RAND, bottom: { style: 'medium', color: { rgb: GR } } } },
+    ber: { font: { bold: true, color: { rgb: GR } }, border: { top: RAND } },
+    rub: { font: { bold: true } }, pos: { font: { color: { rgb: '444444' }, sz: 10 } }, sonst: { font: { italic: true } },
+  }[art] || {});
+  const zeile = (art, name, w, vz, formel) => {
+    const st = stil(art);
+    set(r, 0, { t: 's', v: (art === 'pos' ? '      ' : art === 'rub' ? '   ' : '') + name, s: st });
+    w.forEach((x, c) => {
+      const cell = { t: x == null ? 's' : 'n', v: x == null ? '' : x, s: { ...st, numFmt: vz ? EURV : EUR, alignment: { horizontal: 'right' } } };
+      if (formel && x != null) cell.f = formel(A(c + 1));
+      set(r, c + 1, cell);
+    });
+    if (art === 'pos') rows[r] = { level: 1 };
+    return r++;
+  };
+  // Bereichszeilen = Summe ihrer Rubriken, verfügbar und Ende als Formeln
+  const bereich = { ein: [], aus: [] };
+  let aktiv = null, rAnf, rEin, rAus, rSonst, rVerf;
+  for (const z of zeilen) {
+    if (z.art === 'ks') rAnf = zeile('ks', z.name, z.w, true);
+    else if (z.art === 'ber') { aktiv = z.name.includes('Einnahmen') ? 'ein' : 'aus'; zeileVon[aktiv] = zeile('ber', z.name, z.w, false); }
+    else if (z.art === 'rub') { bereich[aktiv].push(zeile('rub', z.name, z.w, false)); for (const p of z.posten) zeile('pos', p.name + (p.weg ? ' (nicht mehr geplant)' : ''), p.w, false); }
+    else if (z.art === 'sonst') rSonst = zeile('sonst', z.name, z.w, true);
+    else if (z.art === 'sum') rVerf = zeile('sum', z.name, z.w, true, (c) => `${c}${rAnf + 1}+${c}${zeileVon.ein + 1}` + (rSonst != null ? `+${c}${rSonst + 1}` : ''));
+    else if (z.art === 'ende') zeile('ende', z.name + (z.zusatz ? ` (${z.zusatz})` : ''), z.w, true, (c) => `${c}${rVerf + 1}-${c}${zeileVon.aus + 1}`);
+  }
+  for (const b of ['ein', 'aus']) for (let c = 0; c < n; c++) {
+    const cell = ws[X.utils.encode_cell({ r: zeileVon[b], c: c + 1 })];
+    if (bereich[b].length) cell.f = bereich[b].map((x) => `${A(c + 1)}${x + 1}`).join('+');
+  }
+  // Monatsanfang der Folgemonate = Ende des Vormonats (Aussicht)
+  for (let c = L ? 3 : 1; c < n; c++) { const cell = ws[X.utils.encode_cell({ r: rAnf, c: c + 1 })]; cell.f = `${A(c)}${r}`; }
+  r++;
+  md.fuss.forEach((t) => { set(r++, 0, { t: 's', v: t, s: { font: { sz: 9, color: { rgb: '666666' } } } }); });
+  ws['!ref'] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r, c: n } });
+  ws['!merges'] = merges;
+  ws['!rows'] = rows;
+  ws['!cols'] = [{ wch: 46 }, ...spalten.map(() => ({ wch: 13 }))];
+  ws['!outline'] = { above: true };
+  ws['!freeze'] = { xSplit: 1, ySplit: erste };
+  const wb = X.utils.book_new();
+  X.utils.book_append_sheet(wb, ws, '3 Monate');
+  X.writeFile(wb, `Vorschau ${M[0]} bis ${M.at(-1)}.xlsx`, { compression: true });
 }
 
 export function vorschauSeite(h) {
@@ -444,7 +587,7 @@ export function vorschauSeite(h) {
   const eigene = auswahlWirkt(v) ? ' <button class="bx-link" data-vsoptalle="">alles wie geplant</button>' : '';
   return `<div class="cp bx vs">
     ${H.bxKopf('Vorschau', kern, unter)}
-    ${d?.rubriken?.length ? H.bxKarte('Diesen und die nächsten zwei Monate', dreiHtml(v), { id: 'vs-drei', rechts: '<span class="klein muted">Rubrik antippen: Posten</span>' }) : ''}
+    ${d?.rubriken?.length ? H.bxKarte('Diesen und die nächsten zwei Monate', dreiHtml(v), { id: 'vs-drei', rechts: '<span class="vs-dl"><button class="btn sm" data-vsdl="xlsx" title="Tabelle mit allen Posten als Excel-Datei (formatiert, Summen als Formeln)">Excel</button><button class="btn sm" data-vsdl="pdf" title="Tabelle mit allen Posten als PDF (im Druckfenster „Als PDF speichern“ wählen)">PDF</button></span>' }) : ''}
     ${H.bxKarte(`Monat für Monat bis ${H.monKurz(v.monate.at(-1))}`, `<div class="vs-werkzeug"><button class="bx-link" data-vsalle="1">${[...offen].some((k) => !k.startsWith('vgl:') && !k.startsWith('d3:')) ? 'Alle zuklappen' : 'Alle Rubriken aufklappen'}</button>${eigene}</div>${tabelleHtml(v, G)}`,
       { id: 'vs-monate', rechts: '<span class="klein muted">Rubrik antippen: Posten · Posten antippen: Herkunft</span>',
         fuss: 'Ausgaben positiv · ohne Kinder- und Gemeinschaftskonten · Haken vor einer Anschaffung entfernen = nur zum Durchrechnen weglassen (deine Planung bleibt) · Excel: Vorschau-12-Monate.xlsx' })}
@@ -492,6 +635,10 @@ export function vorschauBinden(box, neuZeichnen) {
     if (w === 'streichen') setzeArtikel(x, 'entfällt', x.monat);
     else if (w === 'raus') setzeArtikel(x, 'herausgenommen', x.monat);
     else setzeArtikel(x, 'offen', w);
+  });
+  box.querySelectorAll('[data-vsdl]').forEach((b) => b.onclick = async () => {
+    const v0 = H.D().j.vorschau, vv = v0?.monate?.length ? mitOptionen(mitAuswahl(v0)) : v0;
+    try { if (b.dataset.vsdl === 'pdf') dreiPdf(vv); else { H.toast?.('Excel-Datei wird erstellt …'); await dreiExcel(vv); } } catch (e) { H.toast?.(e.message); }
   });
   box.querySelectorAll('[data-vsrub]').forEach((b) => b.onclick = () => { const k = b.dataset.vsrub; if (offen.has(k)) offen.delete(k); else offen.add(k); anker = `[data-vsrub="${CSS.escape(k)}"]`; neuZ(); });
   box.querySelectorAll('[data-vspos]').forEach((b) => b.onclick = () => { const k = b.dataset.vspos; if (offenP.has(k)) offenP.delete(k); else offenP.add(k); anker = `[data-vspos="${CSS.escape(k)}"]`; neuZ(); });

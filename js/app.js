@@ -2,7 +2,7 @@
 // wenige erklärte Kennzahlen und Grafiken, ein Ausblick; Suche und Filter gibt es bei den Buchungen.
 import { norm, parse, matcher, highlightWords } from './suche.js';
 import * as Q from './quelle.js';
-import { alsExcel, alsCsv, herunterladen } from './export.js';
+import { alsExcel, alsCsv, herunterladen, excelMitFormat } from './export.js';
 import { chatStart, chatDaten, chatVergessen } from './chat.js';
 import { kontostaende, summeKonten, STATUS_TEXT } from './salden.js';
 import { steuerDaten, steuerZeigen, postenOptionen, steuerPosten, steuerZuordnen, steuerStand, abschnittSumme } from './steuer.js';
@@ -2375,7 +2375,7 @@ function modulHelfer() {
     balkenListe, freiFuellen, zuBuchungen, monatZiel, zeitZiel, mVor, mkey, monKurz, monLang, plusTage, monatsletzter, tageImMonat, heuteLokal, tagKurz, plusMinus, norm,
     fremd: (x) => fremd(typeof x === 'number' ? D.konten[x] : x), istGemeinsam, median, fixIds, fixkostenErkennen, faellig, ausstehend, naechsteRegulaer, zahltag,
     gehaltstag, vertragName, vertragsKey, monatsRechnung, verlauf5, lebenshaltung, sammle, periode, abgeschlosseneMonate, einkommen, kontenSumme, vollSumme, summeText,
-    schoen, det: (r) => det(r, D.j), gruppenSchluessel, kvLesen: Q.kvLesen, kvSchreiben: Q.kvSchreiben, alsExcel, alsCsv, herunterladen, zeichne, basis, achsenStil,
+    schoen, det: (r) => det(r, D.j), gruppenSchluessel, kvLesen: Q.kvLesen, kvSchreiben: Q.kvSchreiben, alsExcel, alsCsv, herunterladen, excelMitFormat, zeichne, basis, achsenStil,
     css, alpha, achse, kurzWert, schraffur, steuerSumme: abschnittSumme, kinder, ausgleichTags, fristQuellen: [prognoseFristen, unterhaltFristen],
     schulden: () => (mitKrediten() ? sicher(() => schuldenSumme(KH())) || 0 : 0), ruecklagen, depotOskar, sparSchnitt };
 }
