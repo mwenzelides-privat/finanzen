@@ -25,6 +25,7 @@
 .vs-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .vs-tab { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 1180px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .vs-tab.vs-vgl { min-width: 420px; }
+.vs-tab.vs-d3 { min-width: 640px; }
 .vs-tab th, .vs-tab td { padding: 6px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
 .vs-tab thead th { position: sticky; top: 0; background: var(--surface-2); color: var(--text-2); font-weight: 600; font-size: 12px; z-index: 1; }
 .vs-tab .vs-n { position: sticky; left: 0; z-index: 2; text-align: left; background: var(--surface); width: 250px; min-width: 210px; max-width: 280px; white-space: normal; font-weight: 500; box-shadow: 1px 0 0 var(--border); }
@@ -144,4 +145,18 @@
   .vs-pos .vs-n { padding-left: 14px; }
   .vs-pn { white-space: normal; overflow-wrap: break-word; hyphens: auto; }
   .vs-pos .vs-auf { flex-direction: column; align-items: flex-start; gap: 2px; }
+}
+
+/* Diesen und die nächsten zwei Monate (geplant | Ist | Aussicht) */
+.vs-d3 th small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+.vs-d3 .vs-d3-l { border-left: 1px solid var(--linie, #d5ddd8); }
+.vs-d3 td.vs-f { font-weight: 600; }
+.vs-d3 .vs-ks th small { display: inline; }
+details.vs-mehr { margin: 10px 0; }
+details.vs-mehr > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+@media (max-width: 600px) {
+  .vs-tab.vs-d3 { font-size: 12px; min-width: 0; }
+  .vs-tab.vs-d3 .vs-n { min-width: 0; width: 96px; max-width: 96px; }
+  .vs-d3 .vs-pos .vs-n { padding-left: 12px; }
+  .vs-d3 td, .vs-d3 thead th:not(.vs-n) { padding-left: 4px; padding-right: 4px; min-width: 0; }
 }
