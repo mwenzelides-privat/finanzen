@@ -11,6 +11,9 @@ let H = null;
 const offen = new Set();          // aufgeklappte Rubriken (Schlüssel; „d3:…“ = Tabelle der drei Monate) – anfangs alles zu
 const offenP = new Set();         // aufgeklappte Posten (Herkunft)
 let vglMonat = '';                // gewählter Monat im Plan/Ist
+// Zeitraum der Tabelle „Monat für Monat“ (von/bis als JJJJ-MM, auf diesem Gerät gemerkt); ohne Wahl: Januar–Dezember
+const ZR_LS = 'finanzen.vorschau.zeitraum';
+let zr = (() => { try { return JSON.parse(localStorage.getItem(ZR_LS) || 'null'); } catch { return null; } })();
 
 // ---------------------------------------------------------------- Einrichtung: Artikel herausnehmen und wieder einplanen
 // Deine Auswahl wirkt sofort hier (die Rubrik Einrichtung wird mit ihr neu gerechnet) und wird am PC über den Einlese-Dienst
@@ -104,6 +107,22 @@ const kernVon = (v) => v.kern || [0, v.monate.length - 1];
 const imKern = (v, i) => { const [a, b] = kernVon(v); return i >= a && i <= b; };
 const jahrSumme = (v, werte) => werte.reduce((t, x, i) => t + (imKern(v, i) ? x : 0), 0);
 const jahrVon = (v) => v.jahr || +v.monate[kernVon(v)[0]].slice(0, 4);
+// gewählter Zeitraum als Indizes in v.monate (ungültige oder veraltete Wahl: Januar–Dezember)
+function bereichVon(v) {
+  const M = v.monate, [ka, kb] = kernVon(v);
+  let a = zr ? M.indexOf(zr.von) : -1, b = zr ? M.indexOf(zr.bis) : -1;
+  if (a < 0 || b < 0 || b < a) { a = ka; b = kb; }
+  return [a, b];
+}
+const bereichName = (v, a, b) => { const [ka, kb] = kernVon(v); return a === ka && b === kb ? `Jahr ${jahrVon(v)}` : a === b ? H.monKurz(v.monate[a]) : `${H.monKurz(v.monate[a])} – ${H.monKurz(v.monate[b])}`; };
+function zeitraumHtml(v) {
+  const M = v.monate, [a, b] = bereichVon(v), [ka, kb] = kernVon(v), n = M.length - 1;
+  const opt = (sel, von) => M.map((k, i) => `<option value="${k}"${i === sel ? ' selected' : ''}${von ? (i > b ? ' disabled' : '') : (i < a ? ' disabled' : '')}>${H.monKurz(k)}</option>`).join('');
+  const schnell = [['3 Monate', 0, Math.min(2, n)], ['6 Monate', 0, Math.min(5, n)], ['12 Monate', 0, Math.min(11, n)], [`Jahr ${jahrVon(v)}`, ka, kb], ['alles', 0, n]]
+    .map(([t, x, y]) => `<button class="vs-zr-b${x === a && y === b ? ' an' : ''}" data-vszr="${M[x]}|${M[y]}" aria-pressed="${x === a && y === b}">${t}</button>`).join('');
+  return `<div class="vs-zr" role="group" aria-label="Zeitraum"><label>von <select data-vszrsel="von">${opt(a, true)}</select></label><label>bis <select data-vszrsel="bis">${opt(b, false)}</select></label><span class="vs-zr-s">${schnell}</span></div>`;
+}
+const dlKnoepfe = (t) => `<span class="vs-dl"><button class="btn sm" data-vsdl="xlsx:${t}" title="Diese Tabelle mit allen Posten als Excel-Datei herunterladen (formatiert)">Als Excel</button><button class="btn sm" data-vsdl="pdf:${t}" title="Diese Tabelle mit allen Posten als PDF (im Druckfenster „Als PDF speichern“ wählen)">Als PDF</button></span>`;
 
 // Vorschau mit deiner Auswahl: Rubrik Einrichtung je Raum neu, Ausgaben und Ergebnis angepasst (Cent, genau)
 function mitAuswahl(v) {
@@ -333,15 +352,18 @@ function artikelHtml(l, raum) {
 }
 
 function tabelleHtml(v, G) {
-  const M = v.monate, [ka, kb] = kernVon(v);
-  const rc = (i) => (i < ka ? ' vs-rand vs-vor' : i > kb ? ' vs-rand vs-nach' : '');   // Randmonate schlicht
+  const M = v.monate, [ra, rb] = bereichVon(v), idx = M.map((_, i) => i).filter((i) => i >= ra && i <= rb);
+  const rc = () => '';
   const alt = v.alt || {};
-  const kopf = `<tr><th class="vs-n" scope="col">Rubrik und Posten</th>${M.map((k, i) => `<th scope="col" class="${rc(i)}"${alt[k] ? ` title="festgehaltener Plan vom ${H.dde(alt[k])} – Ist unter „Plan und Ist“"` : ''}>${H.monKurz(k)}${alt[k] ? '<small class="vs-altm">Plan</small>' : ''}</th>`).join('')}<th scope="col" class="vs-s">Jahr ${jahrVon(v)}</th></tr>`;
-  const zellen = (werte) => { const s = jahrSumme(v, werte); return werte.map((x, i) => `<td class="${rc(i)}${x < 0 ? ' neg' : ''}">${e0(x)}</td>`).join('') + `<td class="vs-s${s < 0 ? ' neg' : ''}">${e0(s)}</td>`; };
+  const kopf = `<tr><th class="vs-n" scope="col">Rubrik und Posten</th>${idx.map((i) => M[i]).map((k, i) => `<th scope="col" class="${rc(i)}"${alt[k] ? ` title="festgehaltener Plan vom ${H.dde(alt[k])} – Ist unter „Plan und Ist“"` : ''}>${H.monKurz(k)}${alt[k] ? '<small class="vs-altm">Plan</small>' : ''}</th>`).join('')}<th scope="col" class="vs-s">${H.esc(bereichName(v, ra, rb))}<small>Summe</small></th></tr>`;
+  const zellen = (werte) => { const s = idx.reduce((t, i) => t + werte[i], 0); return idx.map((i) => `<td class="${werte[i] < 0 ? 'neg' : ''}">${e0(werte[i])}</td>`).join('') + `<td class="vs-s${s < 0 ? ' neg' : ''}">${e0(s)}</td>`; };
   // Kontostand je Monat (frei verfügbar): Anfang + Einnahmen = verfügbar; − Ausgaben = Ende (wie bedarfRechnen)
   const K = bedarfRechnen(v, G), kz = new Map((K?.zeilen || []).filter((z) => !z.rest).map((z) => [z.i, z]));
-  const jz = (K?.zeilen || []).filter((z) => !z.rest && z.i >= ka && z.i <= kb);
-  const stand = (f, t, cls, tip, jahr) => `<tr class="vs-ks ${cls}"><th scope="row" class="vs-n" title="${H.esc(tip)}">${t}</th>${M.map((_, i) => { const z = kz.get(i), x = z ? f(z) : null;
+  // Summenspalte: Anfang des ersten, Ende des letzten Monats – nur wenn der Zeitraum nach dem laufenden Monat beginnt
+  // (der laufende Monat steht mit Ist und Aussicht in der Tabelle oben; sein Plan hier führt nicht zum Kontostand)
+  let jz = (K?.zeilen || []).filter((z) => !z.rest && z.i >= ra && z.i <= rb);
+  if (jz[0]?.i !== ra) jz = [];
+  const stand = (f, t, cls, tip, jahr) => `<tr class="vs-ks ${cls}"><th scope="row" class="vs-n" title="${H.esc(tip)}">${t}</th>${idx.map((i) => { const z = kz.get(i), x = z ? f(z) : null;
     return `<td class="${rc(i)}${x != null && x < 0 ? ' neg' : ''}">${x == null ? '' : pm0(x)}</td>`; }).join('')}<td class="vs-s${jahr != null && jahr < 0 ? ' neg' : ''}">${jahr == null ? '' : pm0(jahr)}</td></tr>`;
   let body = K ? stand((z) => z.anf, 'Kontostand am Monatsanfang', '', 'Frei verfügbar am Monatsanfang = Kontostand am Ende des Vormonats', jz[0]?.anf) : '';
   for (const [b, titel] of [['ein', '+ Einnahmen'], ['aus', '− Ausgaben']]) {
@@ -360,7 +382,7 @@ function tabelleHtml(v, G) {
         body += `<tr class="vs-pos vs-${h}${aus ? ' vs-optaus' : ''}"><th scope="row" class="vs-n"><span class="vs-mitcb">${haken}<button class="vs-auf" data-vspos="${H.esc(p.id)}" aria-expanded="${pa}" title="${H.esc(HER[h]?.[1] || '')} – anklicken: Herkunft">`
           + `<span class="vs-h vs-h-${h}">${HER[h]?.[0] || h}</span><span class="vs-pn">${H.esc(p.name)}</span></button></span></th>${zellen(G.pos.get(p.id))}</tr>`;
         if (pa) {
-          body += `<tr class="vs-det"><td colspan="${M.length + 2}"><div class="vs-det-i"><p><b>${H.esc(HER[h]?.[1] || '')}:</b> ${H.esc(p.herkunft)}</p>`
+          body += `<tr class="vs-det"><td colspan="${idx.length + 2}"><div class="vs-det-i"><p><b>${H.esc(HER[h]?.[1] || '')}:</b> ${H.esc(p.herkunft)}</p>`
             + (p.beleg ? `<p class="muted">${H.esc(p.beleg)}</p>` : '')
             + (p.artikel?.length ? artikelHtml(p.artikel, p.id.startsWith('einrichtung:') ? p.name : '') : '')
             + (ziel ? H.zl('Buchungen und Einzelheiten ›', ziel) : '') + '</div></td></tr>';
@@ -457,10 +479,14 @@ function dreiPdf(v) {
     body += `<tr class="rub"><td>${H.esc(z.name)}</td>${z.w.map((x) => td(x)).join('')}</tr>`;
     for (const p of z.posten) body += `<tr class="pos"><td>${H.esc(p.name)}${p.weg ? ' <small>(nicht mehr geplant)</small>' : ''}</td>${p.w.map((y, c) => (L && c === 1 && y == null ? '<td class="r">?</td>' : td(y))).join('')}</tr>`;
   }
-  const titel = `Vorschau ${H.monLang(M[0])} bis ${H.monLang(M.at(-1))}`;
+  druck(`Vorschau ${H.monLang(M[0])} bis ${H.monLang(M.at(-1))}`, `Daten bis ${H.dde(d.bis)} · Rechnung vom ${H.dde(v.erstellt.slice(0, 10))}, ${v.erstellt.slice(11, 16)} Uhr`, kopf, body, md.fuss);
+}
+
+// Druckfenster (A4) mit einer Tabelle: dort „Als PDF speichern“ wählen
+function druck(titel, unter, kopf, body, fuss) {
   const html = `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>${H.esc(titel)}</title><style>
-    @page { size: A4; margin: 14mm 12mm 16mm; }
-    body { font: 10px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1a1a1a; margin: 0; }
+    @page { size: A4 landscape; margin: 12mm 10mm 14mm; }
+    body { font: 9.5px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1a1a1a; margin: 0; }
     h1 { font-size: 16px; margin: 0 0 2px; color: #1B4D37; } .f { color: #555; margin: 0 0 10px; }
     table { width: 100%; border-collapse: collapse; }
     th { font-weight: 600; color: #333; background: #EEF4F0; border-bottom: 1px solid #999; padding: 4px; text-align: left; vertical-align: bottom; }
@@ -469,14 +495,14 @@ function dreiPdf(v) {
     tr { break-inside: avoid; } thead { display: table-header-group; }
     tr.ks td, tr.sum td, tr.ende td { font-weight: 700; background: #f4f6f5; border-top: 1px solid #999; }
     tr.ende td { border-bottom: 2px solid #1B4D37; } tr.ber td { font-weight: 700; padding-top: 7px; }
-    tr.rub td { font-weight: 600; } tr.pos td { color: #444; font-size: 9px; } tr.pos td:first-child { padding-left: 16px; }
-    tr.sonst td { font-style: italic; }
+    tr.rub td { font-weight: 600; } tr.pos td { color: #444; font-size: 8.5px; } tr.pos td:first-child { padding-left: 16px; }
+    tr.sonst td { font-style: italic; } td.s, th.s { background: #f4f6f5; }
     .fuss { color: #666; margin-top: 8px; }
   </style></head><body>
     <h1>${H.esc(titel)}</h1>
-    <p class="f">Daten bis ${H.dde(d.bis)} · Rechnung vom ${H.dde(v.erstellt.slice(0, 10))}, ${v.erstellt.slice(11, 16)} Uhr · Kontostand am Monatsanfang + Einnahmen = verfügbar; − Ausgaben = Kontostand am Monatsende</p>
+    <p class="f">${H.esc(unter)} · Kontostand am Monatsanfang + Einnahmen = verfügbar; − Ausgaben = Kontostand am Monatsende</p>
     <table><thead>${kopf}</thead><tbody>${body}</tbody></table>
-    <p class="fuss">${md.fuss.map(H.esc).join(' · ')}<br>Erstellt am ${H.dde(H.heuteLokal())} aus der App Finanzen</p>
+    <p class="fuss">${fuss.map(H.esc).join(' · ')}<br>Erstellt am ${H.dde(H.heuteLokal())} aus der App Finanzen</p>
   </body></html>`;
   const fr = Object.assign(document.createElement('iframe'), { title: 'PDF' });
   fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
@@ -485,6 +511,81 @@ function dreiPdf(v) {
   doc.open(); doc.write(html); doc.close();
   setTimeout(() => { fr.contentWindow.focus(); fr.contentWindow.print(); setTimeout(() => fr.remove(), 60000); }, 200);
 }
+
+// „Monat für Monat“ zum Herunterladen: die Tabelle im gewählten Zeitraum, alle Rubriken mit ihren Posten – dieselben
+// Zahlen wie angezeigt (aus der gezeichneten Tabelle gelesen)
+function mmModell(v) {
+  const altO = [...offen], altP = [...offenP];
+  v.rubriken.forEach((r) => offen.add(r.key)); offenP.clear();
+  const box = document.createElement('div');
+  try { box.innerHTML = tabelleHtml(v, gerundet(v)); } finally { offen.clear(); altO.forEach((k) => offen.add(k)); altP.forEach((k) => offenP.add(k)); }
+  const zahl = (t) => { t = t.trim(); if (!t) return null; if (t === '–' || t === '±0 €') return 0; return +t.replace(/\./g, '').replace(/[−-]/, '-').replace(/[^\d-]/g, ''); };
+  const kopf = [...box.querySelectorAll('thead th')].slice(1).map((th) => th.childNodes[0]?.textContent.trim() + (th.querySelector('small') ? ` (${th.querySelector('small').textContent})` : ''));
+  const zeilen = [];
+  for (const tr of box.querySelectorAll('tbody tr')) {
+    const c = tr.classList;
+    if (c.contains('vs-det')) continue;
+    const art = c.contains('vs-ks-e') ? 'ende' : c.contains('vs-summe') ? 'sum' : c.contains('vs-ks') ? 'ks' : c.contains('vs-ber') ? 'ber' : c.contains('vs-rub') ? 'rub' : c.contains('vs-pos') ? 'pos' : 'rub';
+    const th = tr.querySelector('th');
+    let name = th.textContent;
+    if (art === 'rub') { const b = th.querySelector('button')?.cloneNode(true); b?.querySelectorAll('small,.vs-pfeil').forEach((x) => x.remove()); name = b ? b.textContent : name; }
+    if (art === 'pos') name = (th.querySelector('.vs-pn')?.textContent || name) + (c.contains('vs-optaus') ? ' (weggelassen)' : '');
+    zeilen.push({ art, name: name.replace(/\s+/g, ' ').trim(), w: [...tr.querySelectorAll('td')].map((td) => zahl(td.textContent)), vz: ['ks', 'sum', 'ende'].includes(art) });
+  }
+  const [a, b] = bereichVon(v);
+  return { kopf, zeilen, titel: `Vorschau Monat für Monat: ${bereichName(v, a, b)}`, datei: `Vorschau ${v.monate[a]} bis ${v.monate[b]}`,
+    unter: `Daten bis ${H.dde(H.D().bis)} · Rechnung vom ${H.dde(v.erstellt.slice(0, 10))}, ${v.erstellt.slice(11, 16)} Uhr`,
+    fuss: ['Kontostand frei verfügbar (ohne Mietkaution, Kinder- und Gemeinschaftskonten)', 'Summe: Einnahmen und Ausgaben addiert, Kontostand am Anfang des ersten und am Ende des letzten Monats',
+      'laufender Monat: Plan vom Monatsanfang, Ist und Aussicht in „Diesen und die nächsten zwei Monate“', 'Ausgaben positiv geschrieben, ganze Euro'] };
+}
+
+function mmPdf(v) {
+  const m = mmModell(v), n = m.kopf.length;
+  const f = (x, vz) => (x == null ? '' : vz ? pm0(x) : e0(x));
+  const kopf = `<tr><th>Rubrik und Posten</th>${m.kopf.map((t, i) => `<th class="r${i === n - 1 ? ' s' : ''}">${H.esc(t)}</th>`).join('')}</tr>`;
+  const body = m.zeilen.map((z) => `<tr class="${z.art}"><td>${H.esc(z.name)}</td>${z.w.map((x, i) => `<td class="r${x != null && x < 0 ? ' neg' : ''}${i === n - 1 ? ' s' : ''}">${f(x, z.vz)}</td>`).join('')}</tr>`).join('');
+  druck(m.titel, m.unter, kopf, body, m.fuss);
+}
+
+// Excel-Stile für beide Tabellen
+const XL = { GR: '1B4D37', HELL: 'EEF4F0', RAND: { style: 'thin', color: { rgb: 'B7C9BF' } },
+  EUR: '#,##0 "€";[Red]-#,##0 "€";"–"', EURV: '+#,##0 "€";[Red]-#,##0 "€";"±0 €"' };
+const xlStil = (art) => ({
+  ks: { font: { bold: true }, fill: { fgColor: { rgb: 'F4F6F5' } }, border: { top: XL.RAND } },
+  sum: { font: { bold: true }, fill: { fgColor: { rgb: 'F4F6F5' } }, border: { top: XL.RAND } },
+  ende: { font: { bold: true, color: { rgb: XL.GR } }, fill: { fgColor: { rgb: XL.HELL } }, border: { top: XL.RAND, bottom: { style: 'medium', color: { rgb: XL.GR } } } },
+  ber: { font: { bold: true, color: { rgb: XL.GR } }, border: { top: XL.RAND } },
+  rub: { font: { bold: true } }, pos: { font: { color: { rgb: '444444' }, sz: 10 } }, sonst: { font: { italic: true } },
+}[art] || {});
+
+async function mmExcel(v) {
+  const m = mmModell(v), X = await H.excelMitFormat(), n = m.kopf.length;
+  const ws = {}, rows = [], set = (r, c, cell) => { ws[X.utils.encode_cell({ r, c })] = cell; };
+  set(0, 0, { t: 's', v: m.titel, s: { font: { bold: true, sz: 14, color: { rgb: XL.GR } } } });
+  set(1, 0, { t: 's', v: `${m.unter} · Kontostand am Monatsanfang + Einnahmen = verfügbar; − Ausgaben = Kontostand am Monatsende`, s: { font: { sz: 9, color: { rgb: '666666' } } } });
+  const kopfS = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: XL.GR } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true } };
+  set(3, 0, { t: 's', v: 'Rubrik und Posten', s: { ...kopfS, alignment: { horizontal: 'left', vertical: 'center' } } });
+  m.kopf.forEach((t, c) => set(3, c + 1, { t: 's', v: t, s: kopfS }));
+  let r = 4;
+  for (const z of m.zeilen) {
+    const st = xlStil(z.art);
+    set(r, 0, { t: 's', v: (z.art === 'pos' ? '      ' : z.art === 'rub' ? '   ' : '') + z.name, s: st });
+    z.w.forEach((x, c) => set(r, c + 1, { t: x == null ? 's' : 'n', v: x == null ? '' : x,
+      s: { ...st, ...(c === n - 1 && !st.fill ? { fill: { fgColor: { rgb: 'F4F6F5' } } } : {}), numFmt: z.vz ? XL.EURV : XL.EUR, alignment: { horizontal: 'right' } } }));
+    if (z.art === 'pos') rows[r] = { level: 1 };
+    r++;
+  }
+  r++;
+  m.fuss.forEach((t) => set(r++, 0, { t: 's', v: t, s: { font: { sz: 9, color: { rgb: '666666' } } } }));
+  ws['!ref'] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r, c: n } });
+  ws['!rows'] = rows;
+  ws['!cols'] = [{ wch: 46 }, ...m.kopf.map(() => ({ wch: 12 }))];
+  ws['!outline'] = { above: true };
+  const wb = X.utils.book_new();
+  X.utils.book_append_sheet(wb, ws, 'Monat für Monat');
+  X.writeFile(wb, `${m.datei}.xlsx`, { compression: true });
+}
+
 
 // Excel: formatiert (Kopf grün, Rubriken fett, Posten eingerückt und gruppiert, Summenzeilen als Formeln)
 async function dreiExcel(v) {
@@ -587,10 +688,10 @@ export function vorschauSeite(h) {
   const eigene = auswahlWirkt(v) ? ' <button class="bx-link" data-vsoptalle="">alles wie geplant</button>' : '';
   return `<div class="cp bx vs">
     ${H.bxKopf('Vorschau', kern, unter)}
-    ${d?.rubriken?.length ? H.bxKarte('Diesen und die nächsten zwei Monate', dreiHtml(v), { id: 'vs-drei', rechts: '<span class="vs-dl"><button class="btn sm" data-vsdl="xlsx" title="Tabelle mit allen Posten als Excel-Datei (formatiert, Summen als Formeln)">Excel</button><button class="btn sm" data-vsdl="pdf" title="Tabelle mit allen Posten als PDF (im Druckfenster „Als PDF speichern“ wählen)">PDF</button></span>' }) : ''}
-    ${H.bxKarte(`Monat für Monat bis ${H.monKurz(v.monate.at(-1))}`, `<div class="vs-werkzeug"><button class="bx-link" data-vsalle="1">${[...offen].some((k) => !k.startsWith('vgl:') && !k.startsWith('d3:')) ? 'Alle zuklappen' : 'Alle Rubriken aufklappen'}</button>${eigene}</div>${tabelleHtml(v, G)}`,
+    ${d?.rubriken?.length ? H.bxKarte('Diesen und die nächsten zwei Monate', `<div class="vs-werkzeug">${dlKnoepfe('d3')}</div>${dreiHtml(v)}`, { id: 'vs-drei' }) : ''}
+    ${H.bxKarte(`Monat für Monat: ${H.esc(bereichName(v, ...bereichVon(v)))}`, `${zeitraumHtml(v)}<div class="vs-werkzeug"><button class="bx-link" data-vsalle="1">${[...offen].some((k) => !k.startsWith('vgl:') && !k.startsWith('d3:')) ? 'Alle zuklappen' : 'Alle Rubriken aufklappen'}</button>${eigene}${dlKnoepfe('mm')}</div>${tabelleHtml(v, G)}`,
       { id: 'vs-monate', rechts: '<span class="klein muted">Rubrik antippen: Posten · Posten antippen: Herkunft</span>',
-        fuss: 'Ausgaben positiv · ohne Kinder- und Gemeinschaftskonten · Haken vor einer Anschaffung entfernen = nur zum Durchrechnen weglassen (deine Planung bleibt) · Excel: Vorschau-12-Monate.xlsx' })}
+        fuss: 'Ausgaben positiv · ohne Kinder- und Gemeinschaftskonten · Haken vor einer Anschaffung entfernen = nur zum Durchrechnen weglassen (deine Planung bleibt)' })}
     ${v.einrichtung?.length ? `<details class="vs-mehr" id="vs-raus"><summary>Einrichtung: herausgenommen, gekauft, gestrichen</summary>${sammelHtml(v)}</details>` : ''}
     <p class="muted klein">${H.esc(v.regel)} Eigene Posten (Anschaffung, Erstattung, Vertrag endet) trägst du in Planung.xlsx ein (10 Finanzen › Auswertung).</p>
     ${hinweise}
@@ -638,7 +739,17 @@ export function vorschauBinden(box, neuZeichnen) {
   });
   box.querySelectorAll('[data-vsdl]').forEach((b) => b.onclick = async () => {
     const v0 = H.D().j.vorschau, vv = v0?.monate?.length ? mitOptionen(mitAuswahl(v0)) : v0;
-    try { if (b.dataset.vsdl === 'pdf') dreiPdf(vv); else { H.toast?.('Excel-Datei wird erstellt …'); await dreiExcel(vv); } } catch (e) { H.toast?.(e.message); }
+    const [art, t] = b.dataset.vsdl.split(':');
+    try {
+      if (art === 'pdf') (t === 'mm' ? mmPdf : dreiPdf)(vv);
+      else { H.toast?.('Excel-Datei wird erstellt …'); await (t === 'mm' ? mmExcel : dreiExcel)(vv); }
+    } catch (e) { H.toast?.(e.message); }
+  });
+  const zrSetzen = (von, bis) => { zr = { von, bis }; try { localStorage.setItem(ZR_LS, JSON.stringify(zr)); } catch {} anker = '#vs-monate'; neuZ(); };
+  box.querySelectorAll('[data-vszr]').forEach((b) => b.onclick = () => { const [von, bis] = b.dataset.vszr.split('|'); zrSetzen(von, bis); });
+  box.querySelectorAll('[data-vszrsel]').forEach((sel) => sel.onchange = () => {
+    const vs = box.querySelector('[data-vszrsel="von"]').value, bs = box.querySelector('[data-vszrsel="bis"]').value;
+    zrSetzen(vs, bs < vs ? vs : bs);
   });
   box.querySelectorAll('[data-vsrub]').forEach((b) => b.onclick = () => { const k = b.dataset.vsrub; if (offen.has(k)) offen.delete(k); else offen.add(k); anker = `[data-vsrub="${CSS.escape(k)}"]`; neuZ(); });
   box.querySelectorAll('[data-vspos]').forEach((b) => b.onclick = () => { const k = b.dataset.vspos; if (offenP.has(k)) offenP.delete(k); else offenP.add(k); anker = `[data-vspos="${CSS.escape(k)}"]`; neuZ(); });
