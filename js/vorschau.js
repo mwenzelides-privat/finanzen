@@ -445,7 +445,7 @@ function dreiModell(v) {
   const zu = (K.zufluss || []).map((x) => `${pm0(x.c)} am ${H.dde(x.d).slice(0, 6)}`).join(' und ');
   const darin = (K.darin || []).map((x) => `${x.name} ${pm0(x.c)}`).join(', ');
   const fuss = [L ? `bis ${H.dde(d.bis).slice(0, 6)} = Buchungen deiner Konten bis ${H.dde(d.bis)}; erwartet = das plus was laut Plan diesen Monat noch kommt` : '',
-    'Kontostand frei verfügbar: Hauptkonto, Extra-Konto, Kreditkarte (ohne Mietkaution, Kinder- und Gemeinschaftskonten)',
+    `Kontostand frei verfügbar: ${(v.start?.konten || []).map((k) => k.name.replace(/\s*\(ehem\.[^)]*\)/, '')).join(', ') || 'deine Konten'} (ohne Mietkaution, Kinder- und Gemeinschaftskonten)`,
     L && darin ? `„${depot ? 'Depot verkauft' : 'Umbuchungen'} und Sonstiges“: ${darin}${zu ? ` – davon aufs Hauptkonto überwiesen ${zu}; das ist dasselbe Geld, es zählt nur einmal und nicht als Einnahme` : ''}` : '',
     'Ausgaben positiv geschrieben, ganze Euro'].filter(Boolean);
   return { d, L, M, spalten, zeilen, fuss, ende, n };
