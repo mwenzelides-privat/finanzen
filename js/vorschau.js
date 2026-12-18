@@ -122,6 +122,11 @@ function zeitraumHtml(v) {
     .map(([t, x, y]) => `<button class="vs-zr-b${x === a && y === b ? ' an' : ''}" data-vszr="${M[x]}|${M[y]}" aria-pressed="${x === a && y === b}">${t}</button>`).join('');
   return `<div class="vs-zr" role="group" aria-label="Zeitraum"><label>von <select data-vszrsel="von">${opt(a, true)}</select></label><label>bis <select data-vszrsel="bis">${opt(b, false)}</select></label><span class="vs-zr-s">${schnell}</span></div>`;
 }
+function anzahlHtml(a) {
+  const k = [['3', '3 Monate'], ['6', '6 Monate'], ['12', '12 Monate'], ['jahr', `bis Dez. ${+a.monate[0].slice(0, 4) + 1}`]]
+    .map(([w, t]) => `<button class="vs-zr-b${anz === w ? ' an' : ''}" data-vsanz="${w}" aria-pressed="${anz === w}">${t}</button>`).join('');
+  return `<div class="vs-zr" role="group" aria-label="Zeitraum"><span class="vs-zr-s">${k}</span></div>`;
+}
 const dlKnoepfe = (t) => `<span class="vs-dl"><button class="btn sm" data-vsdl="xlsx:${t}" title="Diese Tabelle mit allen Posten als Excel-Datei herunterladen (formatiert)">Als Excel</button><button class="btn sm" data-vsdl="pdf:${t}" title="Diese Tabelle mit allen Posten als PDF (im Druckfenster „Als PDF speichern“ wählen)">Als PDF</button></span>`;
 
 // Vorschau mit deiner Auswahl: Rubrik Einrichtung je Raum neu, Ausgaben und Ergebnis angepasst (Cent, genau)
@@ -400,40 +405,50 @@ function tabelleHtml(v, G) {
 // Excel und PDF – überall dieselben Zahlen. Rechnung von oben nach unten: Kontostand am Monatsanfang + Einnahmen
 // (+ Depot, Umbuchungen und Sonstiges) = verfügbar; − Ausgaben = Kontostand am Monatsende. Ganze Euro, Summen aus den
 // gezeigten Zahlen.
+const ANZ_LS = 'finanzen.vorschau.anzahl';
+let anz = (() => { try { return localStorage.getItem(ANZ_LS) || '3'; } catch { return '3'; } })();
+// gewählte Zahl Monate ab dem laufenden: 3, 6, 12 oder „jahr“ = bis Dezember des nächsten Jahres
+function anzahlVon(d) {
+  if (anz === 'jahr') { const i = d.monate.findIndex((m) => m.endsWith('-12') && m > d.monate[0]); return i < 0 ? d.monate.length : i + 1; }
+  return Math.min(+anz || 3, d.monate.length);
+}
 function dreiModell(v) {
-  const d = v.drei;
-  if (!d?.rubriken?.length) return null;
-  const M = d.monate, L = d.laufend, K = d.konto;
+  const a = v.alle || v.drei;
+  if (!a?.rubriken?.length) return null;
+  const n = anzahlVon(a), d = a, L = a.laufend, K = a.konto, M = a.monate.slice(0, n);
   const spalten = L
-    ? [{ m: M[0], t: 'geplant' }, { m: M[0], t: `Ist bis ${H.dde(d.bis).slice(0, 6)}` }, { m: M[0], t: 'Aussicht' }, ...M.slice(1).map((m) => ({ m, t: 'geplant' }))]
+    ? [{ m: M[0], t: `bis ${H.dde(d.bis).slice(0, 6)}` }, { m: M[0], t: 'erwartet' }, ...M.slice(1).map((m) => ({ m, t: 'geplant' }))]
     : M.map((m) => ({ m, t: 'geplant' }));
   const nS = spalten.length;
-  const sp = (x) => (L ? [x.plan[0], x.ist, x.aussicht[0], ...x.plan.slice(1)] : x.plan);
-  const spP = (p) => (L ? [p.plan[0], p.ist, p.aussicht, ...p.plan.slice(1)] : p.plan);
-  const rub = (b) => d.rubriken.filter((x) => x.bereich === b);
+  const sp = (x) => (L ? [x.ist, x.aussicht[0], ...x.plan.slice(1, n)] : x.plan.slice(0, n));
+  const spP = (p) => (L ? [p.ist, p.aussicht, ...p.plan.slice(1, n)] : p.plan.slice(0, n));
+  const rub = (b) => d.rubriken.filter((x) => x.bereich === b && sp(x).some((y) => y));
   const sum = (b) => Array.from({ length: nS }, (_, c) => rub(b).reduce((t, x) => t + (sp(x)[c] || 0), 0));
   const ein = sum('ein'), aus = sum('aus');
-  const sonst = Array(nS).fill(0); if (L) { sonst[1] = K.sonst; sonst[2] = K.sonst; }
+  const sonst = Array(nS).fill(0); if (L) { sonst[0] = K.sonst; sonst[1] = K.sonst; }
   const anf = Array(nS), verf = Array(nS), ende = Array(nS);
   for (let c = 0; c < nS; c++) {
-    anf[c] = (L && c <= 2) || c === 0 ? K.anfang : ende[L && c === 3 ? 2 : c - 1];
+    anf[c] = (L && c <= 1) || c === 0 ? K.anfang : ende[c - 1];
     verf[c] = anf[c] + ein[c] + sonst[c];
     ende[c] = verf[c] - aus[c];
   }
   const rz = (x) => ({ art: 'rub', key: `d3:${x.key}`, name: x.name, w: sp(x),
-    posten: x.posten.map((p) => ({ name: p.name, weg: p.weg, w: spP(p), unklar: L && p.ist == null })) });
+    posten: x.posten.filter((p) => spP(p).some((y) => y)).map((p) => ({ name: p.name, weg: p.weg, w: spP(p), unklar: L && p.ist == null })) });
   const zeilen = [{ art: 'ks', name: 'Kontostand am Monatsanfang', w: anf, vz: true },
     { art: 'ber', name: '+ Einnahmen', w: ein }, ...rub('ein').map(rz)];
-  if (sonst.some((x) => x)) zeilen.push({ art: 'sonst', name: '+ Depot, Umbuchungen und Sonstiges', w: sonst.map((x, c) => (L && (c === 1 || c === 2) ? x : null)), vz: true,
-    tip: 'Buchungen, die weder Einnahme noch Ausgabe sind – z. B. der Verkauf im Depot Oskar' });
+  const depot = (K.darin || []).find((x) => /^Depot /.test(x.name));
+  if (sonst.some((x) => x)) zeilen.push({ art: 'sonst', name: depot ? '+ Depot verkauft und Sonstiges' : '+ Umbuchungen und Sonstiges', w: sonst.map((x, c) => (L && c <= 1 ? x : null)), vz: true,
+    tip: 'Geld, das weder Einnahme noch Ausgabe ist – z. B. der Verkauf im Depot Oskar. Zählt nur hier, einmal.' });
   zeilen.push({ art: 'sum', name: '= verfügbar', w: verf, vz: true },
     { art: 'ber', name: '− Ausgaben', w: aus }, ...rub('aus').map(rz),
-    { art: 'ende', name: '= Kontostand am Monatsende', w: ende, vz: true, zusatz: L ? 'Ist: heute' : '' });
+    { art: 'ende', name: '= Kontostand am Monatsende', w: ende, vz: true, zusatz: L ? '1. Spalte: heute' : '' });
+  const zu = (K.zufluss || []).map((x) => `${pm0(x.c)} am ${H.dde(x.d).slice(0, 6)}`).join(' und ');
   const darin = (K.darin || []).map((x) => `${x.name} ${pm0(x.c)}`).join(', ');
-  const fuss = [L ? `Ist = Buchungen deiner eigenen Konten bis ${H.dde(d.bis)}` : '', L ? 'Aussicht = Ist + was laut Plan diesen Monat noch kommt' : '',
-    'Kontostand frei verfügbar (ohne Mietkaution, Kinder- und Gemeinschaftskonten)', L && darin ? `in „Depot, Umbuchungen und Sonstiges“ u. a.: ${darin}` : '',
-    'Ausgaben positiv geschrieben, ganze Euro, Summen aus den gezeigten Zahlen'].filter(Boolean);
-  return { d, L, M, spalten, zeilen, fuss };
+  const fuss = [L ? `bis ${H.dde(d.bis).slice(0, 6)} = Buchungen deiner Konten bis ${H.dde(d.bis)}; erwartet = das plus was laut Plan diesen Monat noch kommt` : '',
+    'Kontostand frei verfügbar: Hauptkonto, Extra-Konto, Kreditkarte (ohne Mietkaution, Kinder- und Gemeinschaftskonten)',
+    L && darin ? `„${depot ? 'Depot verkauft' : 'Umbuchungen'} und Sonstiges“: ${darin}${zu ? ` – davon aufs Hauptkonto überwiesen ${zu}; das ist dasselbe Geld, es zählt nur einmal und nicht als Einnahme` : ''}` : '',
+    'Ausgaben positiv geschrieben, ganze Euro'].filter(Boolean);
+  return { d, L, M, spalten, zeilen, fuss, ende, n };
 }
 
 const KL = { ks: 'vs-ks', ber: 'vs-ber', sonst: 'vs-pos vs-sonst', sum: 'vs-ks vs-summe', ende: 'vs-ks vs-ks-e' };
@@ -441,11 +456,12 @@ function dreiHtml(v) {
   const md = dreiModell(v);
   if (!md) return '';
   const { L, M, spalten, zeilen, d } = md;
-  const td = (x, vz, fett) => `<td class="${x != null && x < 0 ? 'neg' : ''}${fett ? ' vs-f' : ''}">${x == null ? '' : vz ? pm0(x) : e0(x)}</td>`;
+  const oE = (t) => t.replace(/\s?€/, '');   // in der Tabelle ohne „€“ (steht im Kopf) – so passen 3 Monate aufs Handy
+  const td = (x, vz, fett) => `<td class="${x != null && x < 0 ? 'neg' : ''}${fett ? ' vs-f' : ''}">${x == null ? '' : oE(vz ? pm0(x) : e0(x))}</td>`;
   const kopf = L
-    ? `<tr><th class="vs-n" rowspan="2" scope="col">Rubrik</th><th colspan="3" scope="colgroup" class="vs-d3-l">${H.monKurz(M[0])} <small>läuft</small></th>${M.slice(1).map((k) => `<th rowspan="2" scope="col">${H.monKurz(k)}<small>geplant</small></th>`).join('')}</tr>
-       <tr><th scope="col" class="vs-d3-l">geplant</th><th scope="col">Ist bis ${H.dde(d.bis).slice(0, 6)}</th><th scope="col">Aussicht</th></tr>`
-    : `<tr><th class="vs-n" scope="col">Rubrik</th>${spalten.map((s) => `<th scope="col">${H.monKurz(s.m)}<small>geplant</small></th>`).join('')}</tr>`;
+    ? `<tr><th class="vs-n" rowspan="2" scope="col"><small>in €</small></th><th colspan="2" scope="colgroup" class="vs-d3-l">${H.monKurz(M[0])}</th>${M.slice(1).map((k) => `<th rowspan="2" scope="col">${H.monKurz(k)}</th>`).join('')}</tr>
+       <tr><th scope="col" class="vs-d3-l">${spalten[0].t}</th><th scope="col">erwartet</th></tr>`
+    : `<tr><th class="vs-n" scope="col"><small>in €</small></th>${spalten.map((s) => `<th scope="col">${H.monKurz(s.m)}</th>`).join('')}</tr>`;
   let body = '';
   for (const z of zeilen) {
     if (z.art !== 'rub') {
@@ -455,11 +471,11 @@ function dreiHtml(v) {
     const auf = offen.has(z.key);
     body += `<tr class="vs-rub${auf ? ' auf' : ''}"><th scope="row" class="vs-n">${z.posten.length ? `<button class="vs-auf" data-vsrub="${z.key}" aria-expanded="${auf}"><span class="vs-pfeil" aria-hidden="true">›</span>${H.esc(z.name)}</button>` : H.esc(z.name)}</th>${z.w.map((x) => td(x)).join('')}</tr>`;
     if (auf) for (const p of z.posten) {
-      body += `<tr class="vs-pos"><th scope="row" class="vs-n"><span class="vs-pn">${H.esc(p.name)}${p.weg ? ' <small class="muted">nicht mehr geplant</small>' : ''}</span></th>${p.w.map((y, c) => (L && c === 1 && y == null ? '<td class="muted" title="Buchungen nicht eindeutig zuzuordnen – stehen unter „übrige Buchungen“">?</td>' : td(y))).join('')}</tr>`;
+      body += `<tr class="vs-pos"><th scope="row" class="vs-n"><span class="vs-pn">${H.esc(p.name)}${p.weg ? ' <small class="muted">nicht mehr geplant</small>' : ''}</span></th>${p.w.map((y, c) => (L && c === 0 && y == null ? '<td class="muted" title="Buchungen nicht eindeutig zuzuordnen – stehen unter „übrige Buchungen“">?</td>' : td(y))).join('')}</tr>`;
     }
   }
   return `<div class="vs-scroll" tabindex="0"><table class="vs-tab vs-d3"><thead>${kopf}</thead><tbody>${body}</tbody></table></div>
-    <p class="muted klein">${md.fuss.map(H.esc).join(' · ')} · Rubrik antippen: Posten</p>`;
+    <p class="muted klein">${md.fuss.map(H.esc).join(' · ')}</p>`;
 }
 
 // PDF: alle Rubriken mit ihren Posten, im Druckfenster „Als PDF speichern“
@@ -470,14 +486,14 @@ function dreiPdf(v) {
   const f = (x, vz) => (x == null ? '' : vz ? pm0(x) : e0(x));
   const td = (x, vz) => `<td class="r${x != null && x < 0 ? ' neg' : ''}">${f(x, vz)}</td>`;
   const kopf = L
-    ? `<tr><th rowspan="2">Rubrik und Posten</th><th colspan="3" class="c">${H.esc(H.monLang(M[0]))} (läuft)</th>${M.slice(1).map((k) => `<th rowspan="2" class="r">${H.esc(H.monLang(k))}<br><small>geplant</small></th>`).join('')}</tr>
-       <tr>${spalten.slice(0, 3).map((s) => `<th class="r">${H.esc(s.t)}</th>`).join('')}</tr>`
+    ? `<tr><th rowspan="2">Rubrik und Posten</th><th colspan="2" class="c">${H.esc(H.monLang(M[0]))}</th>${M.slice(1).map((k) => `<th rowspan="2" class="r">${H.esc(H.monLang(k))}<br><small>geplant</small></th>`).join('')}</tr>
+       <tr>${spalten.slice(0, 2).map((s) => `<th class="r">${H.esc(s.t)}</th>`).join('')}</tr>`
     : `<tr><th>Rubrik und Posten</th>${spalten.map((s) => `<th class="r">${H.esc(H.monLang(s.m))}<br><small>geplant</small></th>`).join('')}</tr>`;
   let body = '';
   for (const z of zeilen) {
     if (z.art !== 'rub') { body += `<tr class="${z.art}"><td>${H.esc(z.name)}${z.zusatz ? ` <small>(${H.esc(z.zusatz)})</small>` : ''}</td>${z.w.map((x) => td(x, z.vz)).join('')}</tr>`; continue; }
     body += `<tr class="rub"><td>${H.esc(z.name)}</td>${z.w.map((x) => td(x)).join('')}</tr>`;
-    for (const p of z.posten) body += `<tr class="pos"><td>${H.esc(p.name)}${p.weg ? ' <small>(nicht mehr geplant)</small>' : ''}</td>${p.w.map((y, c) => (L && c === 1 && y == null ? '<td class="r">?</td>' : td(y))).join('')}</tr>`;
+    for (const p of z.posten) body += `<tr class="pos"><td>${H.esc(p.name)}${p.weg ? ' <small>(nicht mehr geplant)</small>' : ''}</td>${p.w.map((y, c) => (L && c === 0 && y == null ? '<td class="r">?</td>' : td(y))).join('')}</tr>`;
   }
   druck(`Vorschau ${H.monLang(M[0])} bis ${H.monLang(M.at(-1))}`, `Daten bis ${H.dde(d.bis)} · Rechnung vom ${H.dde(v.erstellt.slice(0, 10))}, ${v.erstellt.slice(11, 16)} Uhr`, kopf, body, md.fuss);
 }
@@ -607,10 +623,10 @@ async function dreiExcel(v) {
   set(r + 1, 0, { t: 's', v: '', s: kopfS });
   merges.push({ s: { r, c: 0 }, e: { r: r + 1, c: 0 } });
   spalten.forEach((s, c) => {
-    set(r, c + 1, { t: 's', v: H.monLang(s.m) + (L && c < 3 ? ' (läuft)' : ''), s: kopfS });
+    set(r, c + 1, { t: 's', v: H.monLang(s.m), s: kopfS });
     set(r + 1, c + 1, { t: 's', v: s.t, s: kopfS });
   });
-  if (L) merges.push({ s: { r, c: 1 }, e: { r, c: 3 } });
+  if (L) merges.push({ s: { r, c: 1 }, e: { r, c: 2 } });
   r += 2;
   const erste = r, zeileVon = {};
   const stil = (art) => ({
@@ -647,7 +663,7 @@ async function dreiExcel(v) {
     if (bereich[b].length) cell.f = bereich[b].map((x) => `${A(c + 1)}${x + 1}`).join('+');
   }
   // Monatsanfang der Folgemonate = Ende des Vormonats (Aussicht)
-  for (let c = L ? 3 : 1; c < n; c++) { const cell = ws[X.utils.encode_cell({ r: rAnf, c: c + 1 })]; cell.f = `${A(c)}${r}`; }
+  for (let c = L ? 2 : 1; c < n; c++) { const cell = ws[X.utils.encode_cell({ r: rAnf, c: c + 1 })]; cell.f = `${A(c)}${r}`; }
   r++;
   md.fuss.forEach((t) => { set(r++, 0, { t: 's', v: t, s: { font: { sz: 9, color: { rgb: '666666' } } } }); });
   ws['!ref'] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r, c: n } });
@@ -657,7 +673,7 @@ async function dreiExcel(v) {
   ws['!outline'] = { above: true };
   ws['!freeze'] = { xSplit: 1, ySplit: erste };
   const wb = X.utils.book_new();
-  X.utils.book_append_sheet(wb, ws, '3 Monate');
+  X.utils.book_append_sheet(wb, ws, 'Vorschau');
   X.writeFile(wb, `Vorschau ${M[0]} bis ${M.at(-1)}.xlsx`, { compression: true });
 }
 
@@ -672,15 +688,16 @@ export function vorschauSeite(h) {
     return `<div class="cp bx">${H.bxKopf('Vorschau', alt ? 'Diese Daten sind zu alt für die Vorschau.' : 'Die Vorschau ist noch nicht berechnet.',
       alt ? `Auf diesem Gerät liegt die Kopie vom ${H.dde(er.slice(0, 10))}. Lade oben über „Daten laden“ (oder ⋯ › Daten einlesen) die neuesten Daten aus Google Drive.` : 'Sie entsteht am PC beim nächsten Einlesen (vorschau_daten.py).')}</div>`;
   }
-  const G = gerundet(v), K = bedarfRechnen(v, G), d = v.drei;
-  // Kopf: ein Satz – wo du Ende dieses Monats stehst und wann es am knappsten wird (Kontostand am Monatsende)
+  // Kopf: ein Satz aus derselben Rechnung wie die Tabelle – Ende dieses Monats und das knappste Monatsende
+  const a = v.alle || v.drei;
   let kern = '', unter = '';
-  if (K) {
-    const z0 = K.zeilen[0], e = K.endeTief, letzte = K.zeilen.at(-1).k;
-    kern = `Ende ${H.esc(H.monLang(z0.k))} stehst du voraussichtlich bei <b class="${z0.ende < 0 ? 'neg' : 'pos'}">${pm0(z0.ende)}</b>.`;
-    unter = e.ende >= 0
-      ? `Bis ${H.esc(H.monLang(letzte))} bleibt dein Konto am Monatsende im Plus – am knappsten Ende ${H.esc(H.monLang(e.k))} mit ${pm0(e.ende)}.`
-      : `Am Monatsende fehlt Geld: am tiefsten Ende ${H.esc(H.monLang(e.k))} mit <b class="neg">${pm0(e.ende)}</b>.`;
+  if (a?.enden?.length) {
+    const nj = (() => { const s0 = anz; anz = 'jahr'; const x = anzahlVon(a); anz = s0; return x; })();
+    const en = a.enden.slice(0, nj), tief = en.reduce((t, x, i) => (x < en[t] ? i : t), 0);
+    kern = `Ende ${H.esc(H.monLang(a.monate[0]))} stehst du voraussichtlich bei <b class="${en[0] < 0 ? 'neg' : 'pos'}">${pm0(en[0])}</b>.`;
+    unter = en[tief] >= 0
+      ? `Bis ${H.esc(H.monLang(a.monate[nj - 1]))} bleibt dein Konto am Monatsende im Plus – am knappsten Ende ${H.esc(H.monLang(a.monate[tief]))} mit ${pm0(en[tief])}.`
+      : `Am Monatsende fehlt Geld: am tiefsten Ende ${H.esc(H.monLang(a.monate[tief]))} mit <b class="neg">${pm0(en[tief])}</b>.`;
   }
   const erst = v.erstellt ? `${H.dde(v.erstellt.slice(0, 10))}, ${v.erstellt.slice(11, 16)} Uhr` : '';
   unter += ` · Daten bis ${H.dde(D.bis)}, Rechnung vom ${erst}${v.erstellt && v.erstellt.slice(0, 10) < H.heuteLokal() ? ' – <b>nicht von heute</b>, oben ↻ tippen' : ''}`;
@@ -688,10 +705,8 @@ export function vorschauSeite(h) {
   const eigene = auswahlWirkt(v) ? ' <button class="bx-link" data-vsoptalle="">alles wie geplant</button>' : '';
   return `<div class="cp bx vs">
     ${H.bxKopf('Vorschau', kern, unter)}
-    ${d?.rubriken?.length ? H.bxKarte('Diesen und die nächsten zwei Monate', `<div class="vs-werkzeug">${dlKnoepfe('d3')}</div>${dreiHtml(v)}`, { id: 'vs-drei' }) : ''}
-    ${H.bxKarte(`Monat für Monat: ${H.esc(bereichName(v, ...bereichVon(v)))}`, `${zeitraumHtml(v)}<div class="vs-werkzeug"><button class="bx-link" data-vsalle="1">${[...offen].some((k) => !k.startsWith('vgl:') && !k.startsWith('d3:')) ? 'Alle zuklappen' : 'Alle Rubriken aufklappen'}</button>${eigene}${dlKnoepfe('mm')}</div>${tabelleHtml(v, G)}`,
-      { id: 'vs-monate', rechts: '<span class="klein muted">Rubrik antippen: Posten · Posten antippen: Herkunft</span>',
-        fuss: 'Ausgaben positiv · ohne Kinder- und Gemeinschaftskonten · Haken vor einer Anschaffung entfernen = nur zum Durchrechnen weglassen (deine Planung bleibt)' })}
+    ${a?.rubriken?.length ? H.bxKarte('Kontostand Monat für Monat', `${anzahlHtml(a)}<div class="vs-werkzeug">${dlKnoepfe('d3')}</div>${dreiHtml(v)}`,
+      { id: 'vs-drei', rechts: '<span class="klein muted">Zeile antippen: Posten</span>' }) : ''}
     ${v.einrichtung?.length ? `<details class="vs-mehr" id="vs-raus"><summary>Einrichtung: herausgenommen, gekauft, gestrichen</summary>${sammelHtml(v)}</details>` : ''}
     <p class="muted klein">${H.esc(v.regel)} Eigene Posten (Anschaffung, Erstattung, Vertrag endet) trägst du in Planung.xlsx ein (10 Finanzen › Auswertung).</p>
     ${hinweise}
@@ -746,6 +761,7 @@ export function vorschauBinden(box, neuZeichnen) {
     } catch (e) { H.toast?.(e.message); }
   });
   const zrSetzen = (von, bis) => { zr = { von, bis }; try { localStorage.setItem(ZR_LS, JSON.stringify(zr)); } catch {} anker = '#vs-monate'; neuZ(); };
+  box.querySelectorAll('[data-vsanz]').forEach((b) => b.onclick = () => { anz = b.dataset.vsanz; try { localStorage.setItem(ANZ_LS, anz); } catch {} anker = '#vs-drei'; neuZ(); });
   box.querySelectorAll('[data-vszr]').forEach((b) => b.onclick = () => { const [von, bis] = b.dataset.vszr.split('|'); zrSetzen(von, bis); });
   box.querySelectorAll('[data-vszrsel]').forEach((sel) => sel.onchange = () => {
     const vs = box.querySelector('[data-vszrsel="von"]').value, bs = box.querySelector('[data-vszrsel="bis"]').value;

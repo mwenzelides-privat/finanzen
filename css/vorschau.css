@@ -173,3 +173,13 @@ details.vs-mehr > summary { cursor: pointer; color: var(--muted); font-size: 13p
 .vs-zr-b { font: inherit; font-size: 12px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-2); cursor: pointer; }
 .vs-zr-b.an { background: var(--accent, #1b4d37); border-color: var(--accent, #1b4d37); color: #fff; }
 .vs-tab th small { display: block; font-weight: 400; }
+
+/* eine Tabelle, auf dem Handy gleich aufgebaut: 3 Monate passen ohne Wischen */
+.vs-d3 td, .vs-d3 th { white-space: nowrap; }
+.vs-d3 .vs-n { white-space: normal; }
+@media (max-width: 520px) {
+  .vs-d3 { font-size: 12px; }
+  .vs-d3 td, .vs-d3 thead th { padding-left: 3px; padding-right: 3px; }
+  .vs-d3 .vs-n { min-width: 0; width: 96px; max-width: 104px; padding-right: 4px; hyphens: auto; }
+  .vs-d3 .vs-pn { font-size: 11px; }
+}
