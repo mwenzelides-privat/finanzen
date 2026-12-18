@@ -482,43 +482,70 @@ function dreiHtml(v) {
 function dreiPdf(v) {
   const md = dreiModell(v);
   if (!md) return;
-  const { L, M, spalten, zeilen, d } = md;
+  const { L, M, spalten, zeilen, d, ende } = md;
   const f = (x, vz) => (x == null ? '' : vz ? pm0(x) : e0(x));
   const td = (x, vz) => `<td class="r${x != null && x < 0 ? ' neg' : ''}">${f(x, vz)}</td>`;
   const kopf = L
-    ? `<tr><th rowspan="2">Rubrik und Posten</th><th colspan="2" class="c">${H.esc(H.monLang(M[0]))}</th>${M.slice(1).map((k) => `<th rowspan="2" class="r">${H.esc(H.monLang(k))}<br><small>geplant</small></th>`).join('')}</tr>
-       <tr>${spalten.slice(0, 2).map((s) => `<th class="r">${H.esc(s.t)}</th>`).join('')}</tr>`
-    : `<tr><th>Rubrik und Posten</th>${spalten.map((s) => `<th class="r">${H.esc(H.monLang(s.m))}<br><small>geplant</small></th>`).join('')}</tr>`;
+    ? `<tr class="m"><th rowspan="2" class="n">in Euro</th><th colspan="2" class="c">${H.esc(H.monLang(M[0]))}</th>${M.slice(1).map((k) => `<th rowspan="2" class="r">${H.esc(H.monLang(k))}</th>`).join('')}</tr>
+       <tr class="t">${spalten.slice(0, 2).map((s2) => `<th class="r">${H.esc(s2.t)}</th>`).join('')}</tr>`
+    : `<tr class="m"><th class="n">in Euro</th>${spalten.map((s2) => `<th class="r">${H.esc(H.monLang(s2.m))}</th>`).join('')}</tr>`;
   let body = '';
   for (const z of zeilen) {
-    if (z.art !== 'rub') { body += `<tr class="${z.art}"><td>${H.esc(z.name)}${z.zusatz ? ` <small>(${H.esc(z.zusatz)})</small>` : ''}</td>${z.w.map((x) => td(x, z.vz)).join('')}</tr>`; continue; }
-    body += `<tr class="rub"><td>${H.esc(z.name)}</td>${z.w.map((x) => td(x)).join('')}</tr>`;
-    for (const p of z.posten) body += `<tr class="pos"><td>${H.esc(p.name)}${p.weg ? ' <small>(nicht mehr geplant)</small>' : ''}</td>${p.w.map((y, c) => (L && c === 0 && y == null ? '<td class="r">?</td>' : td(y))).join('')}</tr>`;
+    if (z.art !== 'rub') { body += `<tr class="${z.art}"><td class="n">${H.esc(z.name)}${z.zusatz ? ` <small>(${H.esc(z.zusatz)})</small>` : ''}</td>${z.w.map((x) => td(x, z.vz)).join('')}</tr>`; continue; }
+    body += `<tr class="rub"><td class="n">${H.esc(z.name)}</td>${z.w.map((x) => td(x)).join('')}</tr>`;
+    for (const p of z.posten) body += `<tr class="pos"><td class="n">${H.esc(p.name)}${p.weg ? ' <small>(nicht mehr geplant)</small>' : ''}</td>${p.w.map((y, c) => (L && c === 0 && y == null ? '<td class="r q">?</td>' : td(y))).join('')}</tr>`;
   }
-  druck(`Vorschau ${H.monLang(M[0])} bis ${H.monLang(M.at(-1))}`, `Daten bis ${H.dde(d.bis)} · Rechnung vom ${H.dde(v.erstellt.slice(0, 10))}, ${v.erstellt.slice(11, 16)} Uhr`, kopf, body, md.fuss);
+  const i0 = L ? 1 : 0, rest = ende.slice(i0), tief = rest.reduce((t, x, i) => (x < rest[t] ? i : t), 0);
+  const kz = [
+    L ? ['Kontostand heute', ende[0], `${H.dde(d.bis)}`] : ['Kontostand am Anfang', d.konto?.anfang ?? 0, H.monLang(M[0])],
+    [`Ende ${H.monLang(M[0])}`, ende[i0], L ? 'erwartet' : 'geplant'],
+    ['Knappstes Monatsende', rest[tief], H.monLang(M[tief])],
+  ];
+  druck(`Vorschau ${H.monLang(M[0])} bis ${H.monLang(M.at(-1))}`, `Daten bis ${H.dde(d.bis)} · Rechnung vom ${H.dde(v.erstellt.slice(0, 10))}, ${v.erstellt.slice(11, 16)} Uhr`,
+    kopf, body, md.fuss, { quer: spalten.length > 5, kz });
 }
 
 // Druckfenster (A4) mit einer Tabelle: dort „Als PDF speichern“ wählen
-function druck(titel, unter, kopf, body, fuss) {
+function druck(titel, unter, kopf, body, fuss, o = {}) {
+  const GR = '#1B4D37';
+  const kz = (o.kz || []).map(([t, x, u]) => `<div class="kz"><div class="kt">${H.esc(t)}</div><div class="kw${x < 0 ? ' neg' : ''}">${pm0(x)}</div><div class="ku">${H.esc(u)}</div></div>`).join('');
   const html = `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>${H.esc(titel)}</title><style>
-    @page { size: A4 landscape; margin: 12mm 10mm 14mm; }
-    body { font: 9.5px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1a1a1a; margin: 0; }
-    h1 { font-size: 16px; margin: 0 0 2px; color: #1B4D37; } .f { color: #555; margin: 0 0 10px; }
-    table { width: 100%; border-collapse: collapse; }
-    th { font-weight: 600; color: #333; background: #EEF4F0; border-bottom: 1px solid #999; padding: 4px; text-align: left; vertical-align: bottom; }
-    td { border-bottom: 1px solid #e3e3e3; padding: 3px 4px; }
-    .r { text-align: right; white-space: nowrap; } .c { text-align: center; } .neg { color: #b3401a; } small { color: #666; font-weight: 400; }
+    @page { size: A4 ${o.quer === false ? 'portrait' : 'landscape'}; margin: 14mm 12mm 16mm;
+      @bottom-left { content: "Finanzen · ${H.esc(titel)}"; font: 8px system-ui, sans-serif; color: #888; }
+      @bottom-right { content: "Seite " counter(page) " von " counter(pages); font: 8px system-ui, sans-serif; color: #888; } }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { font: 10px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1f2a24; margin: 0; }
+    header { border-bottom: 2px solid ${GR}; padding-bottom: 8px; margin-bottom: 12px; }
+    h1 { font-size: 18px; margin: 0; color: ${GR}; font-weight: 650; letter-spacing: -.01em; }
+    .f { color: #667; margin: 3px 0 0; font-size: 9.5px; }
+    .kzs { display: flex; gap: 10px; margin: 0 0 14px; }
+    .kz { flex: 1; border: 1px solid #d5e2da; border-radius: 6px; padding: 7px 10px; background: #f6faf7; }
+    .kt { font-size: 8.5px; color: #556; } .kw { font-size: 16px; font-weight: 700; color: ${GR}; font-variant-numeric: tabular-nums; } .ku { font-size: 8.5px; color: #778; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    thead th { font-weight: 600; padding: 5px 6px; }
+    thead tr.m th { background: ${GR}; color: #fff; }
+    thead tr.t th { background: #e6efe9; color: ${GR}; font-size: 9px; }
+    th.n, td.n { text-align: left; } .r { text-align: right; white-space: nowrap; } .c { text-align: center; }
+    td { padding: 3px 6px; border-bottom: 1px solid #edf1ee; }
+    td.r { min-width: 62px; }
+    .neg { color: #b3261e; } small { color: #778; font-weight: 400; }
     tr { break-inside: avoid; } thead { display: table-header-group; }
-    tr.ks td, tr.sum td, tr.ende td { font-weight: 700; background: #f4f6f5; border-top: 1px solid #999; }
-    tr.ende td { border-bottom: 2px solid #1B4D37; } tr.ber td { font-weight: 700; padding-top: 7px; }
-    tr.rub td { font-weight: 600; } tr.pos td { color: #444; font-size: 8.5px; } tr.pos td:first-child { padding-left: 16px; }
-    tr.sonst td { font-style: italic; } td.s, th.s { background: #f4f6f5; }
-    .fuss { color: #666; margin-top: 8px; }
+    tr.ks td { font-weight: 700; background: #f2f5f3; border-top: 1px solid #b9c9bf; }
+    tr.ber td { font-weight: 700; color: ${GR}; padding-top: 8px; border-bottom: 1px solid #b9c9bf; }
+    tr.rub td { font-weight: 600; }
+    tr.pos td { color: #59625d; font-size: 8.8px; padding-top: 1.5px; padding-bottom: 1.5px; border-bottom-color: #f5f7f6; }
+    tr.pos td.n { padding-left: 18px; } td.q { color: #aaa; }
+    tr.sonst td { font-style: italic; background: #fbfbf6; }
+    tr.sum td { font-weight: 700; background: #f2f5f3; border-top: 1.5px solid ${GR}; }
+    tr.ende td { font-weight: 700; background: ${GR}; color: #fff; border: 0; padding-top: 5px; padding-bottom: 5px; }
+    tr.ende td.neg { color: #ffd2cc; } tr.ende small { color: #d8e6dd; }
+    .fuss { color: #667; margin-top: 10px; font-size: 8.5px; line-height: 1.5; }
+    .fuss li { margin: 0 0 1px; }
   </style></head><body>
-    <h1>${H.esc(titel)}</h1>
-    <p class="f">${H.esc(unter)} · Kontostand am Monatsanfang + Einnahmen = verfügbar; − Ausgaben = Kontostand am Monatsende</p>
+    <header><h1>${H.esc(titel)}</h1><p class="f">${H.esc(unter)}</p></header>
+    ${kz ? `<div class="kzs">${kz}</div>` : ''}
     <table><thead>${kopf}</thead><tbody>${body}</tbody></table>
-    <p class="fuss">${fuss.map(H.esc).join(' · ')}<br>Erstellt am ${H.dde(H.heuteLokal())} aus der App Finanzen</p>
+    <ul class="fuss">${['Rechnung je Monat: Kontostand am Monatsanfang + Einnahmen = verfügbar; − Ausgaben = Kontostand am Monatsende', ...fuss].map((t) => `<li>${H.esc(t)}</li>`).join('')}<li>Erstellt am ${H.dde(H.heuteLokal())} mit der App Finanzen</li></ul>
   </body></html>`;
   const fr = Object.assign(document.createElement('iframe'), { title: 'PDF' });
   fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
@@ -640,8 +667,9 @@ async function dreiExcel(v) {
     const st = stil(art);
     set(r, 0, { t: 's', v: (art === 'pos' ? '      ' : art === 'rub' ? '   ' : '') + name, s: st });
     w.forEach((x, c) => {
-      const cell = { t: x == null ? 's' : 'n', v: x == null ? '' : x, s: { ...st, numFmt: vz ? EURV : EUR, alignment: { horizontal: 'right' } } };
-      if (formel && x != null) cell.f = formel(A(c + 1));
+      // leere Felder (z. B. „Sonstiges“ in künftigen Monaten) als 0 mit Strich-Format – Text in einer Formel gäbe #WERT!
+      const cell = { t: 'n', v: x == null ? 0 : x, s: { ...st, numFmt: x == null ? '""' : vz ? EURV : EUR, alignment: { horizontal: 'right' } } };
+      if (formel) cell.f = formel(A(c + 1));
       set(r, c + 1, cell);
     });
     if (art === 'pos') rows[r] = { level: 1 };
@@ -655,12 +683,12 @@ async function dreiExcel(v) {
     else if (z.art === 'ber') { aktiv = z.name.includes('Einnahmen') ? 'ein' : 'aus'; zeileVon[aktiv] = zeile('ber', z.name, z.w, false); }
     else if (z.art === 'rub') { bereich[aktiv].push(zeile('rub', z.name, z.w, false)); for (const p of z.posten) zeile('pos', p.name + (p.weg ? ' (nicht mehr geplant)' : ''), p.w, false); }
     else if (z.art === 'sonst') rSonst = zeile('sonst', z.name, z.w, true);
-    else if (z.art === 'sum') rVerf = zeile('sum', z.name, z.w, true, (c) => `${c}${rAnf + 1}+${c}${zeileVon.ein + 1}` + (rSonst != null ? `+${c}${rSonst + 1}` : ''));
+    else if (z.art === 'sum') rVerf = zeile('sum', z.name, z.w, true, (c) => `SUM(${c}${rAnf + 1},${c}${zeileVon.ein + 1}` + (rSonst != null ? `,${c}${rSonst + 1}` : '') + ')');
     else if (z.art === 'ende') zeile('ende', z.name + (z.zusatz ? ` (${z.zusatz})` : ''), z.w, true, (c) => `${c}${rVerf + 1}-${c}${zeileVon.aus + 1}`);
   }
   for (const b of ['ein', 'aus']) for (let c = 0; c < n; c++) {
     const cell = ws[X.utils.encode_cell({ r: zeileVon[b], c: c + 1 })];
-    if (bereich[b].length) cell.f = bereich[b].map((x) => `${A(c + 1)}${x + 1}`).join('+');
+    if (bereich[b].length) cell.f = `SUM(${bereich[b].map((x) => `${A(c + 1)}${x + 1}`).join(',')})`;
   }
   // Monatsanfang der Folgemonate = Ende des Vormonats (Aussicht)
   for (let c = L ? 2 : 1; c < n; c++) { const cell = ws[X.utils.encode_cell({ r: rAnf, c: c + 1 })]; cell.f = `${A(c)}${r}`; }
@@ -674,7 +702,18 @@ async function dreiExcel(v) {
   ws['!freeze'] = { xSplit: 1, ySplit: erste };
   const wb = X.utils.book_new();
   X.utils.book_append_sheet(wb, ws, 'Vorschau');
-  X.writeFile(wb, `Vorschau ${M[0]} bis ${M.at(-1)}.xlsx`, { compression: true });
+  const datei = `Vorschau ${M[0]} bis ${M.at(-1)}.xlsx`;
+  try {
+    const cfb = X.CFB.read(new Uint8Array(X.write(wb, { type: 'array', bookType: 'xlsx', compression: true })), { type: 'array' });
+    const e = cfb.FileIndex[cfb.FullPaths.findIndex((p) => p.endsWith('xl/worksheets/sheet1.xml'))];
+    const xml = new TextDecoder().decode(e.content).replace(/<sheetView([^>]*?)\/>/,
+      `<sheetView$1><pane xSplit="1" ySplit="${erste}" topLeftCell="B${erste + 1}" activePane="bottomRight" state="frozen"/><selection pane="bottomRight" activeCell="B${erste + 1}" sqref="B${erste + 1}"/></sheetView>`);
+    if (!xml.includes('state="frozen"')) throw new Error('kein Fenster');
+    e.content = new TextEncoder().encode(xml); e.size = e.content.length;
+    const blob = new Blob([X.CFB.write(cfb, { fileType: 'zip', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: datei });
+    document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+  } catch { X.writeFile(wb, datei, { compression: true }); }
 }
 
 export function vorschauSeite(h) {
