@@ -183,3 +183,8 @@ details.vs-mehr > summary { cursor: pointer; color: var(--muted); font-size: 13p
   .vs-d3 .vs-n { min-width: 0; width: 96px; max-width: 104px; padding-right: 4px; hyphens: auto; }
   .vs-d3 .vs-pn { font-size: 11px; }
 }
+
+/* Spaltenköpfe bleiben beim Scrollen oben: die Tabelle scrollt in ihrer Karte, Kopf und erste Spalte bleiben stehen */
+#vs-drei .vs-scroll { max-height: 72vh; overflow: auto; overscroll-behavior: contain; }
+.vs-d3 thead tr:first-child th { height: 30px; box-sizing: border-box; }
+.vs-d3 thead tr:nth-child(2) th { top: 30px; }

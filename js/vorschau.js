@@ -123,7 +123,8 @@ function zeitraumHtml(v) {
   return `<div class="vs-zr" role="group" aria-label="Zeitraum"><label>von <select data-vszrsel="von">${opt(a, true)}</select></label><label>bis <select data-vszrsel="bis">${opt(b, false)}</select></label><span class="vs-zr-s">${schnell}</span></div>`;
 }
 function anzahlHtml(a) {
-  const k = [['3', '3 Monate'], ['6', '6 Monate'], ['12', '12 Monate'], ['jahr', `bis Dez. ${+a.monate[0].slice(0, 4) + 1}`]]
+  const s0 = anz; anz = 'jahr'; const nj = anzahlVon(a); anz = s0;
+  const k = [['3', '3 Monate'], ['6', '6 Monate'], ['12', '12 Monate'], ['jahr', `bis ${H.monKurz(a.monate[nj - 1])}`]]
     .map(([w, t]) => `<button class="vs-zr-b${anz === w ? ' an' : ''}" data-vsanz="${w}" aria-pressed="${anz === w}">${t}</button>`).join('');
   return `<div class="vs-zr" role="group" aria-label="Zeitraum"><span class="vs-zr-s">${k}</span></div>`;
 }
@@ -174,7 +175,7 @@ function sammelHtml(v) {
   const zeile = (x, extra, hilfe) => `<li><span>${H.esc(x.name)}<small>${H.esc(x.raum)} · ${H.esc(x.stufe || '')}${x.monat ? ` · war ${H.monKurz(x.monat)}` : ''}${x.vorgemerkt ? ' · vorgemerkt' : ''}</small></span>`
     + `<b>${x.fest ? '' : 'ca. '}${H.eur(x.c)}</b><label class="vs-ein"><span class="vs-sr">${hilfe}</span><select data-vsein="${H.esc(ekey(x))}" aria-label="${H.esc(x.name)}: ${hilfe}"><option value="">einplanen in …</option>${opts}<option disabled>──────</option>${extra}</select></label></li>`;
   const summe = (a) => H.eur(a.reduce((t, x) => t + x.c, 0));
-  const liste = !l.length ? '<p class="bx-u">Noch nichts herausgenommen. Öffne in „Monat für Monat“ die Rubrik Einrichtung, tippe auf einen Raum und dort bei einem Artikel auf „rausnehmen“.</p>'
+  const liste = !l.length ? '<p class="bx-u">Noch nichts herausgenommen. Einzelne Artikel nimmst du in Planung.xlsx heraus (10 Finanzen › Auswertung, Blatt Einrichtung).</p>'
     : `<ul class="vs-art vs-raus-l">${l.map((x) => zeile(x, '<option value="streichen">ganz streichen</option>', 'Einplanen in Monat oder ganz streichen')).join('')}
       <li class="vs-art-s"><span>${l.length} Artikel herausgenommen</span><b>${summe(l)}</b></li></ul>`;
   const zurueck = '<option value="raus">zurück in die Sammelliste</option>';
@@ -328,7 +329,8 @@ export function geldbedarf(h) {
   // das Cockpit einmal neu (h.neuZeichnen prüft selbst, ob das Cockpit noch zu sehen ist)
   if (v0.einrichtung?.length && !ENT && !ladeP) ladeP = entLaden(v0).then(() => h.neuZeichnen?.());
   entPruefen(v0);
-  const v = mitOptionen(mitAuswahl(v0)), B = bedarfRechnen(v, gerundet(v));
+  try { localStorage.removeItem(OPT_LS); } catch {}   // Haken der früheren Tabelle „Monat für Monat“ gibt es nicht mehr
+  const v = mitAuswahl(v0), B = bedarfRechnen(v, gerundet(v));
   return B ? { ...B, bis: B.zeilen.at(-1).k, eigeneAuswahl: auswahlWirkt(v) } : null;
 }
 
@@ -446,7 +448,7 @@ function dreiModell(v) {
   const darin = (K.darin || []).map((x) => `${x.name} ${pm0(x.c)}`).join(', ');
   const fuss = [L ? `bis ${H.dde(d.bis).slice(0, 6)} = Buchungen deiner Konten bis ${H.dde(d.bis)}; erwartet = das plus was laut Plan diesen Monat noch kommt` : '',
     `Kontostand frei verfügbar: ${(v.start?.konten || []).map((k) => k.name.replace(/\s*\(ehem\.[^)]*\)/, '')).join(', ') || 'deine Konten'} (ohne Mietkaution, Kinder- und Gemeinschaftskonten)`,
-    L && darin ? `„${depot ? 'Depot verkauft' : 'Umbuchungen'} und Sonstiges“: ${darin}${zu ? ` – davon aufs Hauptkonto überwiesen ${zu}; das ist dasselbe Geld, es zählt nur einmal und nicht als Einnahme` : ''}` : '',
+    L && darin ? `„${depot ? 'Depot verkauft' : 'Umbuchungen'} und Sonstiges“ ${pm0(K.sonst)}: ${darin}${zu ? ` · vom Depot-Konto aufs Hauptkonto überwiesen: ${zu} – zählt nicht zusätzlich als Einnahme` : ''}` : '',
     'Ausgaben positiv geschrieben, ganze Euro'].filter(Boolean);
   return { d, L, M, spalten, zeilen, fuss, ende, n };
 }
@@ -721,7 +723,7 @@ export function vorschauSeite(h) {
   const D = H.D(), v0 = D.j.vorschau;
   if (v0?.einrichtung?.length && !ENT && !ladeP) ladeP = entLaden(v0).then(() => neuZ?.());
   entPruefen(v0);
-  const v = v0?.monate?.length ? mitOptionen(mitAuswahl(v0)) : v0;
+  const v = v0?.monate?.length ? mitAuswahl(v0) : v0;
   if (!v?.monate?.length) {
     const er = D.j?.erstellt || '', alt = er && (Date.now() - Date.parse(er.slice(0, 10))) / 864e5 > 2;
     return `<div class="cp bx">${H.bxKopf('Vorschau', alt ? 'Diese Daten sind zu alt für die Vorschau.' : 'Die Vorschau ist noch nicht berechnet.',
@@ -741,7 +743,6 @@ export function vorschauSeite(h) {
   const erst = v.erstellt ? `${H.dde(v.erstellt.slice(0, 10))}, ${v.erstellt.slice(11, 16)} Uhr` : '';
   unter += ` · Daten bis ${H.dde(D.bis)}, Rechnung vom ${erst}${v.erstellt && v.erstellt.slice(0, 10) < H.heuteLokal() ? ' – <b>nicht von heute</b>, oben ↻ tippen' : ''}`;
   const hinweise = (v.hinweise || []).length ? `<details class="vs-mehr"><summary>Hinweise (${v.hinweise.length})</summary><p class="vs-hinweis">${v.hinweise.map(H.esc).join('<br>')}</p></details>` : '';
-  const eigene = auswahlWirkt(v) ? ' <button class="bx-link" data-vsoptalle="">alles wie geplant</button>' : '';
   return `<div class="cp bx vs">
     ${H.bxKopf('Vorschau', kern, unter)}
     ${a?.rubriken?.length ? H.bxKarte('Kontostand Monat für Monat', `${anzahlHtml(a)}<div class="vs-werkzeug">${dlKnoepfe('d3')}</div>${dreiHtml(v)}`,
@@ -756,10 +757,10 @@ export function vorschauSeite(h) {
 // die Tabelle bleibt seitlich so verschoben wie vorher
 function stabil(zeichnen) {
   const el = anker ? document.querySelector(anker) : null, oben = el?.getBoundingClientRect().top;
-  const links = document.querySelector('#vs-monate .vs-scroll')?.scrollLeft || 0;
+  const alt = document.querySelector('#vs-drei .vs-scroll'), links = alt?.scrollLeft || 0, hoch = alt?.scrollTop || 0;
   zeichnen();
-  const sc = document.querySelector('#vs-monate .vs-scroll');
-  if (sc) sc.scrollLeft = links;
+  const sc = document.querySelector('#vs-drei .vs-scroll');
+  if (sc) { sc.scrollLeft = links; sc.scrollTop = hoch; }
   const neuEl = anker ? (document.querySelector(anker) || document.querySelector('[data-vsrub="einrichtung"]')) : null;
   if (neuEl && oben != null) window.scrollBy(0, neuEl.getBoundingClientRect().top - oben);
 }
@@ -792,7 +793,7 @@ export function vorschauBinden(box, neuZeichnen) {
     else setzeArtikel(x, 'offen', w);
   });
   box.querySelectorAll('[data-vsdl]').forEach((b) => b.onclick = async () => {
-    const v0 = H.D().j.vorschau, vv = v0?.monate?.length ? mitOptionen(mitAuswahl(v0)) : v0;
+    const v0 = H.D().j.vorschau, vv = v0?.monate?.length ? mitAuswahl(v0) : v0;
     const [art, t] = b.dataset.vsdl.split(':');
     try {
       if (art === 'pdf') (t === 'mm' ? mmPdf : dreiPdf)(vv);
