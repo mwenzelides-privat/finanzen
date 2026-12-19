@@ -1117,17 +1117,17 @@ function cockpitSeite() {
   const seitText = anfang ? `${seitAnfang == null ? '–' : pmHtml(dGezeigt(anfang.c, hs.c))} seit 1. ${monatJ}` : '';
   // Vergleich: dieselbe Prognose mit Ø 12 Monate (nur wenn die Grundlage der Vormonat ist)
   const progAlt = lebenWahl === 'vormonat' ? sicher(() => verlauf5(true).monate.at(-1).frei) : '';
-  const progGrund = letzte.vorschau ? 'Kontostand wie in „Reicht dein Geld?“ (Vorschau aus Planung.xlsx), frei verfügbar ohne Mietkaution'
+  const progGrund = letzte.vorschau ? 'Kontostand wie in der Vorschau (aus Planung.xlsx), frei verfügbar ohne Mietkaution'
     : `Plan-Gehalt, feste Abbuchungen je Monat, Lebenshaltung wie im normalen Monat: ${esc(lebenName())} (${eur0(R.leben)}) · ohne Mietkaution`;
 
   const hero = `<section class="card cp-hero">
     <div class="cp-hero-k">
       <div class="cp-hero-l"><p class="cp-ueber">Cockpit · Daten bis ${dde(D.bis)}</p><p class="cp-hero-t">Auf deinen Konten heute</p>
         <h1 class="cp-hero-w ${heute < 0 ? 'neg' : ''}">${zl(summeText(hs), zuKonten)}</h1>
-        <p class="cp-hero-u">${seitText}${lauf?.gehaltKommt ? ' · das Gehalt kommt noch' : ''}${hs && !hs.voll ? ` · ${esc(fehltText(hs))}` : ''}</p></div>
+        <p class="cp-hero-u">${V.heuteFrei != null && V.gebunden ? `davon frei verfügbar ${eur0(V.heuteFrei)} · Mietkaution ${eur0(V.gebunden)} (gebunden) · ` : ''}${seitText}${lauf?.gehaltKommt ? ' · das Gehalt kommt noch' : ''}${hs && !hs.voll ? ` · ${esc(fehltText(hs))}` : ''}</p></div>
       <div class="cp-hero-p"><span class="marke">Prognose</span>
         ${prog == null ? '<p>Eine Prognose geht nicht: der Stand heute ist unvollständig.</p>'
-          : `<p>Ende ${monatE} frei verfügbar (ohne Mietkaution)</p><b class="${prog < 0 ? 'neg' : ''}">≈ ${eur0(prog)}</b>${vergleich ? `<small>${vergleich}</small>` : ''}${letzte.vorschau ? `<small>wie ${zl('„Reicht dein Geld?“', { tab: 'vorschau', _springe: '#vs-antwort' })}</small>` : ''}${progAlt !== '' && progAlt != null ? `<small class="cp-alt">mit Ø 12 Monate gerechnet: ≈ ${eur0(progAlt)}</small>` : ''}`}</div>
+          : `<p>Ende ${monatE} frei verfügbar (ohne Mietkaution)</p><b class="${prog < 0 ? 'neg' : ''}">≈ ${eur0(prog)}</b>${vergleich ? `<small>${vergleich}</small>` : ''}${letzte.vorschau ? `<small>wie in der ${zl('Vorschau', { tab: 'vorschau', _springe: '#vs-drei' })}</small>` : ''}${progAlt !== '' && progAlt != null ? `<small class="cp-alt">mit Ø 12 Monate gerechnet: ≈ ${eur0(progAlt)}</small>` : ''}`}</div>
     </div>
     <div class="cp-hero-g"><div class="cp-kt"><h2>Einnahmen und Ausgaben je Monat</h2></div>
       <p class="cp-leg"><i class="cp-leg-e"></i>Einnahmen <i class="cp-leg-a"></i>Ausgaben <span>· Zahl darunter: Ergebnis · schraffiert: erwartet</span></p>
@@ -1201,7 +1201,7 @@ function cockpitSeite() {
   if (gb) {
     const e = gb.endeTief.ende;
     ber.push({ t: `Kontostand bis ${monKurz(gb.bis)}${gb.eigeneAuswahl ? ' · deine Auswahl' : ''}`, sub: `${e < 0 ? 'reicht nicht – am tiefsten' : 'reicht – am knappsten'} Ende ${monLang(gb.endeTief.k)} nach dem Gehalt${gb.tief.tief < 0 ? ` · vor dem Gehalt bis −${eur0(-gb.tief.tief * 100)}` : ''}`,
-      w: `${e < 0 ? '−' : '+'}${eur0(Math.abs(e) * 100)}`, cls_: e < 0 ? 'neg' : 'pos', ziel: { tab: 'vorschau', _springe: '#vs-antwort' } });
+      w: `${e < 0 ? '−' : '+'}${eur0(Math.abs(e) * 100)}`, cls_: e < 0 ? 'neg' : 'pos', ziel: { tab: 'vorschau', _springe: '#vs-drei' } });
   }
   const gU = sicher(() => gehaltUeberblick(gehaltHelfer())) || null;
   if (gU?.z) ber.push({ t: `Gehalt aufs Konto ${MONAT[+gU.z.m.slice(5) - 1]}`, sub: `Grundgehalt ${eurE0(gU.stufe)} brutto${gU.auto ? ` · Dienstwagen kostet ${eurE0(gU.auto.netto)} netto` : ''}`, w: eurE0(gU.z.auszahlung), ziel: { tab: 'einkommen' } });
@@ -2435,12 +2435,12 @@ function tabKonten() {
   const zeitJb = ganzJahr ? { jahr: tag.slice(0, 4), monat: '' } : { zr: `${tag.slice(0, 4)}-01_${bisM}` }, jahrZiel = zuBuchungen(zeitJb);
   let satz = `Am ${dde(tag)} liegen auf ${ks ? 'den gewählten Konten' : 'deinen Konten'} ${zs(`<b class="${saldo < 0 ? 'neg' : ''}">${summeText(sT)}</b>`, '.kon5 .ko')}${sT.voll ? '' : ` – ${esc(fehltText(sT))}`}${kaution ? ` – davon ${zl(`${eur0(kaution)} Mietkaution`, zuBuchungen({ konto: kautionK.k.name }))}, frei verfügbar also <b class="${saldo - kaution < 0 ? 'neg' : ''}">${eur0(saldo - kaution)}${offenZ}</b>` : ''}.`;
   if (tag.slice(5) !== '12-31' && seitJb != null) satz += ` Seit Jahresbeginn ${zl(`<b class="${seitJb >= 0 ? 'pos' : 'neg'}">${plusMinus(seitJb)}</b>`, jahrZiel)}.`;
-  if (ende?.frei != null) satz += ` Läuft alles so weiter wie geplant, sind Ende ${MONAT[+ende.k.slice(5) - 1]} etwa ${zl(`<b class="${ende.frei < 0 ? 'neg' : ''}">${eur0(ende.frei)}</b>`, { tab: 'start' })} frei verfügbar${ende.vorschau ? ' (wie in „Reicht dein Geld?“)' : ''}.`;
+  if (ende?.frei != null) satz += ` Läuft alles so weiter wie geplant, sind Ende ${MONAT[+ende.k.slice(5) - 1]} etwa ${zl(`<b class="${ende.frei < 0 ? 'neg' : ''}">${eur0(ende.frei)}</b>`, { tab: 'start' })} frei verfügbar${ende.vorschau ? ' (wie in der Vorschau)' : ''}.`;
   const zahlen = [
     zahl5(heute ? 'Heute auf den Konten' : `Stand ${dde(tag)}`, summeText(sT), !sT.voll ? esc(fehltText(sT)) : `${ks ? `${gew.length} gewählte Konten` : 'ohne Depot, gemeinsame und Kinderkonten · je Konto ↓'}${summeHinweis(sT) ? ` · ${summeHinweis(sT)}` : ''}`, { cls: saldo < 0 ? 'neg' : '', springe: '.kon5 .ko' }),
     zahl5('Frei verfügbar', `${eur0(saldo - kaution)}${offenZ}`, kaution ? `ohne Mietkaution (${eur0(kaution)}) · Kautionskonto →` : 'keine Kaution gebunden', { cls: saldo - kaution < 0 ? 'neg' : '', ...(kaution ? { ziel: zuBuchungen({ konto: kautionK.k.name }) } : { springe: '.kon5 .ko' }) }),
     zahl5(`Seit 1. Januar ${tag.slice(0, 4)}`, seitJb == null ? '–' : plusMinus(seitJb), seitJb == null ? `nicht berechenbar: ${esc(fehltText(sJb && !sJb.voll ? sJb : sT))}` : `Stand 31.12.: ${summeText(sJb)} · ${ganzJahr ? `Buchungen ${tag.slice(0, 4)}` : `Buchungen Jan–${MON[+bisM.slice(5) - 1]} ${tag.slice(0, 4)}`} →`, { cls: seitJb == null ? '' : seitJb >= 0 ? 'pos' : 'neg', ziel: jahrZiel }),
-    ende ? zahl5(`Prognose Ende ${MONAT[+ende.k.slice(5) - 1]} frei verfügbar`, ende.frei == null ? '–' : `≈ ${eur0(ende.frei)}`, ende.frei == null ? 'nicht berechenbar: der Stand heute ist unvollständig' : ende.vorschau ? 'ohne Mietkaution · wie „Reicht dein Geld?“ (Vorschau)' : `ohne Mietkaution · wenn alles läuft wie ein normaler Monat (${pmHtml(V.R.erg)})`, { cls: ende.frei < 0 ? 'neg' : '', ziel: ende.vorschau ? { tab: 'vorschau', _springe: '#vs-antwort' } : { tab: 'start' } })
+    ende ? zahl5(`Prognose Ende ${MONAT[+ende.k.slice(5) - 1]} frei verfügbar`, ende.frei == null ? '–' : `≈ ${eur0(ende.frei)}`, ende.frei == null ? 'nicht berechenbar: der Stand heute ist unvollständig' : ende.vorschau ? 'ohne Mietkaution · wie in der Vorschau' : `ohne Mietkaution · wenn alles läuft wie ein normaler Monat (${pmHtml(V.R.erg)})`, { cls: ende.frei < 0 ? 'neg' : '', ziel: ende.vorschau ? { tab: 'vorschau', _springe: '#vs-drei' } : { tab: 'start' } })
       : zahl5('Konten', NUM.format(gew.length), unbekannt.length ? `${unbekannt.length} ohne Daten für diesen Tag` : 'mit Daten zu diesem Tag', { springe: '.kon5 .ko' }),
   ].join('');
 
