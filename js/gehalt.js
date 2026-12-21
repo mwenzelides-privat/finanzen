@@ -558,10 +558,12 @@ function renteRechnen(V, akt) {
   for (const v of V.vertraege || []) {
     let nominal = v.rente_prognose ?? v.rente_garantiert ?? v.rente_schaetzung ?? null, garantiert = v.rente_garantiert;
     // Allianz-Prognose mit altem Beitrag: künftigen Teil (Restlaufzeit) im Verhältnis zum neuen Beitrag hochrechnen (grob)
+    // (Garantie mit eigenem Bezugsbeitrag, wenn sie schon zum aktuellen Beitrag gerechnet ist – z. B. Allianz-Portal mit 910 €)
     if (v.prognose_basis_beitrag && agNeu != null && v.beginn && beginn) {
       const ganz = (beginn - new Date(v.beginn)) / (365.25 * 864e5);
-      const f = 1 + (agNeu / v.prognose_basis_beitrag - 1) * Math.min(1, jahre / ganz);
-      nominal = nominal != null ? nominal * f : null; garantiert = garantiert != null ? garantiert * f : null;
+      const fak = (basis) => 1 + (agNeu / basis - 1) * Math.min(1, jahre / ganz);
+      nominal = nominal != null ? nominal * fak(v.prognose_basis_beitrag) : null;
+      garantiert = garantiert != null ? garantiert * fak(v.garantiert_basis_beitrag || v.prognose_basis_beitrag) : null;
     }
     posten.push({ k: artGruppe(v.art), name: v.name, sub: [v.anbieter, v.art.replace(/^bAV-/, ''), v.beitrag_ag ? `vom Arbeitgeber, ${e0(agNeu ?? v.beitrag_ag)} im Monat` : ''].filter(Boolean).join(' · '), nominal, garantiert,
       wert: v.wert, wertDatum: v.wert_datum, kapital: v.kapital, kapitalDatum: v.kapital_datum, beitrag: v.beitrag_an || 0, hinweis: v.hinweis,

@@ -1767,8 +1767,33 @@ button.ge-hz:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Versicherungen (Fixkosten › Verträge) */
 .vers-karte { margin-top: 16px; }
-.vers-t .vs-gruppe th { padding-top: 12px; font-size: 13px; color: var(--text); border-bottom: 1px solid var(--border-strong); }
+.vers-t .vr-gruppe th { padding-top: 12px; font-size: 13px; color: var(--text); border-bottom: 1px solid var(--border-strong); }
 .vers-t td:first-child { min-width: 0; }
 .vers-frueher { margin-top: 8px; font-size: 13px; }
 .vers-frueher summary { cursor: pointer; color: var(--muted); }
 @media (max-width: 600px) { .vers-t td small { white-space: normal; } .vers-t .r { white-space: normal; } }
+
+/* Versicherungen: aufklappbare Einzelheiten je Vertrag */
+.vers-t tr.vr-det td { padding-top: 0; border-top: none; }
+.vers-t .vr-det summary { cursor: pointer; color: var(--muted); font-size: 12px; padding: 2px 0 6px; }
+.vers-t .vr-det details[open] summary { color: var(--text); }
+.vr-mehr { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 24px; padding: 4px 0 12px; font-size: 13px; }
+.vr-block h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.vr-werte, .vr-verlauf, .vr-docs { list-style: none; margin: 0; padding: 0; }
+.vr-werte li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.vr-werte li b { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.vr-hinw, .vr-pfad { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.vr-pfad { margin: 0 0 6px; }
+.vr-verlauf, .vr-docs { max-height: 320px; overflow-y: auto; }
+.vr-verlauf li, .vr-docs li { display: grid; grid-template-columns: 78px 1fr; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.vr-verlauf time, .vr-docs time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.vr-docs small { display: block; color: var(--muted); }
+.vr-zahlungen { display: flex; flex-wrap: wrap; gap: 16px; }
+.vers-zahl { flex: 1 1 140px; }
+.vers-zahl > b { display: block; font-size: 13px; font-weight: 600; }
+.vr-werte li span { color: var(--muted); }
+.vers-zahl table.vr-jahre { width: 100%; margin: 4px 0; }
+.vers-zahl .vr-jahre td { padding: 2px 4px; }
+.vers-zahl small { color: var(--muted); }
+.vers-t tfoot .vr-bav td { color: var(--muted); font-weight: 400; }
+@media (max-width: 600px) { .vr-mehr { grid-template-columns: 1fr; } .vr-werte li { flex-direction: column; gap: 0; } .vr-werte li b { text-align: left; } }
