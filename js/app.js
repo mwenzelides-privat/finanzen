@@ -14,9 +14,10 @@ import { fristenLaden, fristenKarte, fristenListe, fristenBinden, fristenAlle, i
 import { waechterLaden, istNeu, waechterKarte, neuLeiste, chip, waechterBinden, treffer } from './waechter.js';
 import { planGehalt, prognoseText, rahmenKarte, freiZeile, rahmenBinden, rahmenStand } from './planung.js';
 import { vermoegenLaden, depotKarte, vermoegenKarte, vermoegenBinden, reisenSeite, reisenBinden, vermoegen, reisen, depot } from './vermoegen.js';
-import { kreditKarte, schuldenSumme, eigeneKredite, kreditEnde, neueRaten, kredite } from './kredit.js';
+import { kreditKarte, schuldenSumme, eigeneKredite, kreditEnde, neueRaten, kredite, zahlplanKarte } from './kredit.js';
 import { zuPruefenSeite, zuPruefenBinden, zuPruefenZahl } from './zupruefen.js';
 import { vorschauSeite, vorschauBinden, geldbedarf } from './vorschau.js';
+import { versicherungKarte } from './versicherung.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1619,6 +1620,7 @@ function vermoegenSeite() {
         { cls_: 'bx-flex', fuss: `Laut Buchungen bis ${dde(dp.stand)} · Verkäufe nach unten · Sparplan-Überträge zählen nicht` }) : ''}
       ${bxKarte('Konten einzeln', kontenL, { rechts: `<b class="bx-wert">${summeText(vm.ks)}</b>`, fuss: `Stand ${dde(D.bis)} · ohne gemeinsame und Kinderkonten · anklicken: Buchungen des Kontos` })}
       ${krHtml}
+      ${sicher(() => zahlplanKarte(KH())) || ''}
     </div>
     ${RUNDUNG}
   </div>`;
@@ -3338,7 +3340,7 @@ function tabFixkosten() {
   h += S.fixtab === 'kalender' ? `<div class="card fix-zk k3">${zahlungskalenderHtml(aktiv)}</div>${sicher(() => fristenListe(H))}`
     : S.fixtab === 'unterhalt' ? `<div class="s5">${sicher(() => unterhaltSeite(H)) || '<div class="card leer">Die Unterhalts-Übersicht konnte nicht berechnet werden.</div>'}</div>`
     : S.fixtab === 'plan' ? `<div class="card fix-plan k3" id="fix-plan">${planHtml()}</div>`
-      : fixVertraegeAnsicht({ liste, arten, ueber, pct, pm, vomGemeinsamen, aktiv, alle, nFrueher, nAelter, termine, tSumme, R });
+      : fixVertraegeAnsicht({ liste, arten, ueber, pct, pm, vomGemeinsamen, aktiv, alle, nFrueher, nAelter, termine, tSumme, R }) + (sicher(() => versicherungKarte(KH())) || '');
   h += `<details class="fix-fuss muted klein"><summary>So wird gerechnet</summary><p>Fixkosten sind automatisch erkannte regelmäßige Zahlungen (gleicher Empfänger und Verwendungszweck, regelmäßiger Abstand; jährliche anteilig je Monat). Deine Überweisungen aufs Gemeinschaftskonto zählen mit, was von dort abgeht, nicht noch einmal. Normaler Monat = Gehalt + typische sonstige Einnahmen − Fixkosten − Lebenshaltung. Stand ${dde(D.bis)}.</p></details>`;
   return h;
 }

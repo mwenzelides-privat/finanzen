@@ -148,3 +148,42 @@ export function kreditKarte(H) {
     <div class="kr-l">${l.map(zeile).join('')}</div>
     <p class="cp-fuss">Werte laut Vertrag · Restschuld, Zins und Tilgung berechnet nach fester Regel (Annuität, Sollzins ÷ 12 je Monat) · die ganze Rate zählt weiter als Ausgabe bei den Fixkosten · Kredite von gemeinsamen Konten zählen nicht mit</p></section>`;
 }
+
+// Ratenkäufe auf der Kreditkarte (easybank „Meine Zahlpläne“, vom PC per Texterkennung gelesen – D.j.zahlplaene).
+// Gedruckt: Rate, Gesamtbetrag, gezahlt, Anzahl (aus Rate × Anzahl = Gesamtbetrag), nächste Fälligkeit.
+// Berechnet nach fester Regel (markiert): weitere Raten monatlich am selben Tag; der Rundungsrest steckt in der letzten Rate;
+// Raten, deren Fälligkeit nach dem Stand der Seite schon vorbei ist, gelten als bezahlt.
+// Die Käufe stehen schon voll auf der Kreditkarte – der Betrag zählt dort im Kontostand, hier nicht noch einmal.
+function zpRaten(x, H) {
+  const c = (v) => Math.round((v || 0) * 100);
+  const n = x.raten, rate = c(x.rate), ges = c(x.gesamt), b0 = x.bezahlt_raten ?? Math.round(c(x.gezahlt) / (rate || 1));
+  const [t, m, j] = x.naechste.split('.').map(Number), heute = H.heuteLokal();
+  const raten = [];
+  for (let i = b0; i < n; i++) {
+    const d = new Date(Date.UTC(j, m - 1 + (i - b0), 1)), tag = Math.min(t, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate());
+    const am = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(tag).padStart(2, '0')}`;
+    raten.push({ am, c: i === n - 1 ? ges - rate * (n - 1) : rate, bezahlt: am <= heute });
+  }
+  const offen = raten.filter((r) => !r.bezahlt);
+  return { n, rate, ges, raten, offen, bez: n - offen.length, rest: offen.reduce((s, r) => s + r.c, 0) };
+}
+
+export function zahlplanKarte(H) {
+  const Z = H.D().j.zahlplaene;
+  if (!Z?.plaene?.length) return '';
+  const { esc, eur, dde } = H;
+  const kauf = (s) => { const [t, m, j] = (s || '').split('.'); return j ? `${t}.${m}.${j.length === 2 ? '20' + j : j}` : s; };
+  const l = Z.plaene.map((x) => ({ x, r: zpRaten(x, H) })).filter((p) => p.r.offen.length);
+  if (!l.length) return '';
+  const summe = l.reduce((s, p) => s + p.r.rest, 0);
+  const jeMonat = new Map();
+  for (const p of l) for (const r of p.r.offen) jeMonat.set(r.am.slice(0, 7), (jeMonat.get(r.am.slice(0, 7)) || 0) + r.c);
+  const mon = [...jeMonat].sort(([a], [b]) => a.localeCompare(b));
+  const zeilen = l.map(({ x, r }) => `<tr><td>${esc(x.haendler)}<br><small class="muted">gekauft ${esc(kauf(x.kauf))} · ${eur(r.ges)}</small></td>
+    <td class="r">${eur(r.rate)}</td><td class="r">${r.bez} von ${r.n}</td><td class="r neg">−${eur(r.rest)}</td></tr>`).join('');
+  return `<section class="card cp-karte bx-karte bx-ganz" id="zp-karte"><div class="cp-kt"><h2>Ratenkäufe auf der Kreditkarte</h2><b class="bx-wert neg">−${eur(summe)}</b></div>
+    <div class="vs-scroll"><table class="t3"><thead><tr><th>Kauf</th><th class="r">Rate</th><th class="r">bezahlt</th><th class="r">offen</th></tr></thead>
+    <tbody>${zeilen}<tr class="t3-sum"><td><b>zusammen</b></td><td class="r"><b>${eur(l.reduce((s, p) => s + p.r.rate, 0))}</b></td><td></td><td class="r neg"><b>−${eur(summe)}</b></td></tr></tbody></table></div>
+    <p class="bx-u">Abbuchung je Monat <em class="marke">berechnet</em>: ${mon.map(([k, c]) => `${esc(H.monKurz(k))} ${eur(c)}`).join(' · ')} · erste Rate am ${dde(l.map((p) => p.r.offen[0].am).sort()[0])}</p>
+    <p class="cp-fuss">${esc(Z.regel)}, Stand ${Z.stand ? dde(Z.stand) : '–'} (${esc(Z.datei)}) · weitere Raten monatlich am selben Tag, Rundungsrest in der letzten Rate (feste Regel) · die Käufe stehen schon voll auf der Kreditkarte und zählen dort im Kontostand – hier nicht noch einmal</p></section>`;
+}

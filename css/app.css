@@ -1764,3 +1764,11 @@ button.ge-hz:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Handy: Datei in den Eingang legen (Dialog „Daten einlesen“) */
 .ein-hoch { margin: 14px 0 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .ein-hoch .btn { cursor: pointer; }
+
+/* Versicherungen (Fixkosten › Verträge) */
+.vers-karte { margin-top: 16px; }
+.vers-t .vs-gruppe th { padding-top: 12px; font-size: 13px; color: var(--text); border-bottom: 1px solid var(--border-strong); }
+.vers-t td:first-child { min-width: 0; }
+.vers-frueher { margin-top: 8px; font-size: 13px; }
+.vers-frueher summary { cursor: pointer; color: var(--muted); }
+@media (max-width: 600px) { .vers-t td small { white-space: normal; } .vers-t .r { white-space: normal; } }
