@@ -128,6 +128,13 @@ function anzahlHtml(a) {
     .map(([w, t]) => `<button class="vs-zr-b${anz === w ? ' an' : ''}" data-vsanz="${w}" aria-pressed="${anz === w}">${t}</button>`).join('');
   return `<div class="vs-zr" role="group" aria-label="Zeitraum"><span class="vs-zr-s">${k}</span></div>`;
 }
+// Knopf „alles aufklappen / alles zuklappen“ für die Tabelle (beim Öffnen der App ist alles zu)
+function klappKnopf(v) {
+  const ks = (dreiModell(v)?.zeilen || []).filter((z) => z.art === 'rub' && z.posten.length).map((z) => z.key);
+  if (!ks.length) return '';
+  const alle = ks.every((k) => offen.has(k));
+  return `<button class="btn sm" data-vsklappalle="${alle ? 'zu' : 'auf'}" data-keys="${H.esc(ks.join('|'))}" aria-label="${alle ? 'Alle Rubriken zuklappen' : 'Alle Rubriken mit ihren Posten aufklappen'}">${alle ? '▴ alles zuklappen' : '▾ alles aufklappen'}</button>`;
+}
 const dlKnoepfe = (t) => `<span class="vs-dl"><button class="btn sm" data-vsdl="xlsx:${t}" title="Diese Tabelle mit allen Posten als Excel-Datei herunterladen (formatiert)">Als Excel</button><button class="btn sm" data-vsdl="pdf:${t}" title="Diese Tabelle mit allen Posten als PDF (im Druckfenster „Als PDF speichern“ wählen)">Als PDF</button></span>`;
 
 // Vorschau mit deiner Auswahl: Rubrik Einrichtung je Raum neu, Ausgaben und Ergebnis angepasst (Cent, genau)
@@ -745,7 +752,7 @@ export function vorschauSeite(h) {
   const hinweise = (v.hinweise || []).length ? `<details class="vs-mehr"><summary>Hinweise (${v.hinweise.length})</summary><p class="vs-hinweis">${v.hinweise.map(H.esc).join('<br>')}</p></details>` : '';
   return `<div class="cp bx vs">
     ${H.bxKopf('Vorschau', kern, unter)}
-    ${a?.rubriken?.length ? H.bxKarte('Kontostand Monat für Monat', `${anzahlHtml(a)}<div class="vs-werkzeug">${dlKnoepfe('d3')}</div>${dreiHtml(v)}`,
+    ${a?.rubriken?.length ? H.bxKarte('Kontostand Monat für Monat', `${anzahlHtml(a)}<div class="vs-werkzeug">${klappKnopf(v)}${dlKnoepfe('d3')}</div>${dreiHtml(v)}`,
       { id: 'vs-drei', rechts: '<span class="klein muted">Zeile antippen: Posten</span>' }) : ''}
     ${v.einrichtung?.length ? `<details class="vs-mehr" id="vs-raus"><summary>Einrichtung: herausgenommen, gekauft, gestrichen</summary>${sammelHtml(v)}</details>` : ''}
     <p class="muted klein">${H.esc(v.regel)} Eigene Posten (Anschaffung, Erstattung, Vertrag endet) trägst du in Planung.xlsx ein (10 Finanzen › Auswertung).</p>
@@ -806,6 +813,10 @@ export function vorschauBinden(box, neuZeichnen) {
   box.querySelectorAll('[data-vszrsel]').forEach((sel) => sel.onchange = () => {
     const vs = box.querySelector('[data-vszrsel="von"]').value, bs = box.querySelector('[data-vszrsel="bis"]').value;
     zrSetzen(vs, bs < vs ? vs : bs);
+  });
+  box.querySelectorAll('[data-vsklappalle]').forEach((b) => b.onclick = () => {
+    for (const k of b.dataset.keys.split('|')) if (b.dataset.vsklappalle === 'auf') offen.add(k); else offen.delete(k);
+    anker = '[data-vsklappalle]'; neuZ();
   });
   box.querySelectorAll('[data-vsrub]').forEach((b) => b.onclick = () => { const k = b.dataset.vsrub; if (offen.has(k)) offen.delete(k); else offen.add(k); anker = `[data-vsrub="${CSS.escape(k)}"]`; neuZ(); });
   box.querySelectorAll('[data-vspos]').forEach((b) => b.onclick = () => { const k = b.dataset.vspos; if (offenP.has(k)) offenP.delete(k); else offenP.add(k); anker = `[data-vspos="${CSS.escape(k)}"]`; neuZ(); });
