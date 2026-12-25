@@ -2,9 +2,9 @@
 // Bei jeder Änderung an App-Dateien VERSION erhöhen.
 // Unter derselben Adresse (mwenzelides-privat.github.io) liegt auch die Gesundheitsakte: dieser Service Worker liest,
 // schreibt und löscht nur eigene Speicher („finanzen-…“) und nur Anfragen unter /finanzen/.
-const VERSION = 'd7.42.2';
+const VERSION = 'd7.42.3';
 const CACHE = 'finanzen-dash-' + VERSION;
-const APP = ['./', 'index.html', 'manifest.webmanifest', 'config.js', 'css/app.css', 'icons/icon.svg', 'icons/icon-192.png',
+const APP = ['./', 'index.html', 'manifest.webmanifest', 'config.js', 'css/app.css', 'icons/icon.svg', 'icons/icon-192-v3.png',
   'js/app.js', 'js/suche.js', 'js/quelle.js', 'js/export.js', 'js/chat.js', 'js/salden.js', 'js/steuer.js', 'js/gehalt.js', 'js/pruefen.js',
   'js/steuerprognose.js', 'js/unterhalt.js', 'js/unterhaltsrechner.js', 'js/fristen.js', 'js/waechter.js', 'js/planung.js', 'js/vermoegen.js', 'js/kredit.js', 'js/zupruefen.js', 'js/vorschau.js', 'js/versicherung.js',
   'css/steuerprognose.css', 'css/unterhalt.css', 'css/fristen.css', 'css/waechter.css', 'css/planung.css', 'css/vermoegen.css', 'css/vorschau.css', 'css/design.css'];
