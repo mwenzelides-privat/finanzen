@@ -224,7 +224,7 @@ export function vermoegenKarte(H) {
     ? zeile('Vorsorge', `${V.vertraege.length} ${V.vertraege.length === 1 ? 'Vertrag' : 'Verträge'} mit Wert laut Unterlagen`, eur0(V.vorsorge),
       daten[0] === daten.at(-1) ? `Stand ${dde(daten[0])}` : `Stände ${dde(daten[0])} – ${dde(daten.at(-1))}`)
     : zeile('Vorsorge', 'kein Vertrag mit belegtem Wert', '<span class="muted">–</span>', '');
-  const liste = V.vertraege.length ? `<ul class="vm-l">${V.vertraege.map((v, i) => `<li${i >= 3 ? ` class="fuell-aus" data-fuell="${i}" data-stopp` : ''}><span>${esc(v.name)}<small>Stand ${dde(v.am)}${v.alt ? ' · <b class="vm-alt">alter Stand</b>' : ''}</small></span><b>${eur0(v.c)}</b></li>`).join('')}</ul>` : '';
+  const liste = V.vertraege.length ? `<ul class="vm-l">${V.vertraege.map((v) => `<li><span>${esc(v.name)}<small>Stand ${dde(v.am)}${v.alt ? ' · <b class="vm-alt">alter Stand</b>' : ''}</small></span><b>${eur0(v.c)}</b></li>`).join('')}</ul>` : '';
   const ks = V.ks, sumText = `${V.ungefaehr ? '≈ ' : ''}${betrag(H, V.c)}${ks && !V.voll ? ' + ?' : ''}`;
   return H.karte5('Vermögen', 'Getrennt von den Kontosummen · jede Zeile mit eigenem Stichtag · ohne Kinder- und gemeinsame Konten',
     `<dl class="s5-dl vm-dl">
