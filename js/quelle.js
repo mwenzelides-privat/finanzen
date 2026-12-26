@@ -206,7 +206,7 @@ async function api(url) {
 
 async function dateiSuchen() {
   const q = encodeURIComponent(`name='${CONFIG.dataFileName}' and 'me' in owners and trashed=false`);
-  const r = await api(`${API}?q=${q}&spaces=drive&orderBy=modifiedTime desc&pageSize=5&fields=files(id,name,modifiedTime,size)`);
+  const r = await api(`${API}?q=${q}&spaces=drive&orderBy=modifiedTime desc&pageSize=5&fields=files(id,name,modifiedTime,size,parents)`);
   const f = (await r.json()).files?.[0];
   if (!f) throw new Error(`„${CONFIG.dataFileName}“ wurde in deinem Google Drive nicht gefunden. Liegt sie im Ordner „10 Finanzen/Auswertung“?`);
   return f;
@@ -268,6 +268,33 @@ export async function eingangHochladen(name, blob) {
   return hochladen(name, blob, await handyOrdner(true));
 }
 
+// Kleine Dateien neben den Finanzdaten (10 Finanzen › Auswertung): der gemeinsame Stand der Geräte. null = nicht da
+let auswertungId = null;
+export async function ausAuswertung(name) {
+  auswertungId ??= (await dateiSuchen()).parents?.[0] || null;
+  if (!auswertungId) return null;
+  const q = encodeURIComponent(`name='${name}' and '${auswertungId}' in parents and trashed=false`);
+  const f = (await (await api(`${API}?q=${q}&spaces=drive&orderBy=modifiedTime desc&pageSize=1&fields=files(id)`)).json()).files?.[0];
+  return f ? (await api(`${API}/${f.id}?alt=media`)).json() : null;
+}
+export const zeitstempel = () => {
+  const n = new Date(), p = (x) => String(x).padStart(2, '0');
+  return `${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}`;
+};
+
+// ---------- Einlese-Dienst auf dem PC (nur von diesem PC aus erreichbar)
+export const DIENST = 'http://127.0.0.1:48233';
+export const amPc = () => matchMedia('(pointer: fine)').matches && !/android|iphone|ipad/i.test(navigator.userAgent);
+export async function dienstPost(pfad, daten) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch(DIENST + pfad, { method: 'POST', headers: { 'X-Finanzen': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify(daten), signal: ctl.signal, cache: 'no-store' });
+    if (!r.ok) throw new Error(String(r.status));
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
 // Dateien, die im Eingang (Google Drive › 10 Finanzen › Eingang) auf den PC warten – übernommene liegen in „verarbeitet“
 export async function eingangDateien() {
   const ein = await eingangOrdner(), handy = await handyOrdner(false).catch(() => null);
@@ -277,7 +304,7 @@ export async function eingangDateien() {
     return (await (await api(`${API}?q=${q}&spaces=drive&orderBy=modifiedTime desc&pageSize=50&fields=files(name,modifiedTime,createdTime)`)).json()).files || [];
   };
   const fs = [...(ein ? await liste(ein) : []), ...(handy ? await liste(handy) : [])];
-  return fs.filter((f) => !/^(desktop\.ini|\.)/i.test(f.name));
+  return fs.filter((f) => !/^(desktop\.ini|\.|App-Stand-Handy)/i.test(f.name));
 }
 
 // Nur auf dem eigenen Rechner zum Testen: Daten aus dem Ordner daten/ (nie im Repository)

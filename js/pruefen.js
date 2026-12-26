@@ -150,19 +150,15 @@ async function laden(j) {
   return Object.entries(ENT).some(([k, e]) => neuer(e, dj[k]));
 }
 const lokalSpeichern = () => Q.kvSchreiben(KV, { ent: ENT, unsync: [...UNSYNC], gesendet: [...GESENDET] }).catch(() => {});
-const amPc = () => matchMedia('(pointer: fine)').matches && !/android|iphone|ipad/i.test(navigator.userAgent);
+const amPc = Q.amPc;
 
 async function abgleichen() {
   if (ladenP) await ladenP.catch(() => {});
-  if (!H || !amPc()) { dienstOk = false; spaeterSchicken(); return false; }
+  if (!amPc()) { dienstOk = false; spaeterSchicken(); return false; }
   const neu = {};
   for (const k of UNSYNC) if (ENT[k]) neu[k] = ENT[k];
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000);
   try {
-    const r = await fetch(H.DIENST + '/kategorien', { method: 'POST', headers: { 'X-Finanzen': '1', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entscheidungen: neu }), signal: ctl.signal, cache: 'no-store' });
-    if (!r.ok) throw new Error(String(r.status));
-    const x = await r.json(), pc = x.entscheidungen || {};
+    const x = await Q.dienstPost('/kategorien', { entscheidungen: neu }), pc = x.entscheidungen || {};
     let mehr = 0;
     // gleiche Zeit, anderer Inhalt: es gilt die Fassung am PC (der Einlese-Dienst behält bei Gleichstand seine)
     for (const [k, e] of Object.entries(neu)) {
@@ -174,8 +170,31 @@ async function abgleichen() {
     dienstOk = true;
     await lokalSpeichern();
     return mehr > 0;
-  } catch { dienstOk = false; spaeterSchicken(); return false; } finally { clearTimeout(t); }
+  } catch { dienstOk = false; spaeterSchicken(); return false; }
 }
+
+// Abgleich beim Öffnen, beim Zurückkehren zur App und nach der Google-Anmeldung (app.js). Am PC über den Einlese-Dienst –
+// der bringt auch mit, was das Handy schon geschickt hat. Sonst: aus Google Drive lesen, was am PC gilt, und Eigenes schicken.
+// true = hier hat sich etwas geändert
+export async function kategorienAbgleich() {
+  const mehr = await abgleichen();
+  if (dienstOk) return mehr;
+  let n = 0;
+  if (Q.hatToken()) {
+    const pc = (await Q.ausAuswertung('Kategorie-Entscheidungen.json').catch(() => null))?.entscheidungen;
+    if (pc) {
+      n = mischen(pc);
+      for (const k of [...UNSYNC]) if (pc[k] && !neuer(ENT[k], pc[k])) UNSYNC.delete(k);
+      for (const k of [...GESENDET]) if (!ENT[k] || (pc[k] && !neuer(ENT[k], pc[k]))) GESENDET.delete(k);
+      await lokalSpeichern();
+    }
+  }
+  clearTimeout(sendeT);
+  await anPcSchicken(false);
+  if (n) G = null;
+  return n > 0;
+}
+export const kategorienOffen = () => [...UNSYNC].filter((k) => ENT[k]).length;
 
 // Ohne PC-Dienst (Handy, anderer Rechner): neue Entscheidungen als Datei in den Eingang in Google Drive legen – der PC
 // übernimmt sie beim nächsten Durchgang (bei der Anmeldung und alle 30 Minuten). Kurz gesammelt, damit nicht jeder Klick
@@ -184,14 +203,17 @@ function spaeterSchicken() {
   clearTimeout(sendeT);
   sendeT = setTimeout(() => anPcSchicken(false).then((ok) => { if (ok && H?.S().kart === 'pruefen') H.neuZeichnen(); }), 4000);
 }
-async function anPcSchicken(interaktiv) {
+let sendeLauf = null;   // nie zweimal gleichzeitig schicken
+function anPcSchicken(interaktiv) {
+  return (sendeLauf ??= schicken(interaktiv).finally(() => { sendeLauf = null; }));
+}
+async function schicken(interaktiv) {
   const neu = {};
   for (const k of UNSYNC) if (ENT[k]) neu[k] = ENT[k];
   if (!Object.keys(neu).length) return false;
   try {
     if (!Q.kannSchreiben()) { if (!interaktiv) return false; await Q.anmelden(); }
-    const n = new Date(), p = (x) => String(x).padStart(2, '0');
-    const name = `Kategorie-Entscheidungen-Handy-${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}.json`;
+    const name = `Kategorie-Entscheidungen-Handy-${Q.zeitstempel()}.json`;
     const text = JSON.stringify({ version: 1, geaendert: jetzt(), entscheidungen: neu }, null, 1);
     await Q.eingangHochladen(name, new Blob([text], { type: 'application/json' }));
     for (const [k, e] of Object.entries(neu)) if (ENT[k] === e) { UNSYNC.delete(k); GESENDET.add(k); }
@@ -438,7 +460,7 @@ export function pruefenSeite(h) {
   const ung = [...UNSYNC].filter((k) => ENT[k]).length;
   const speicher = dienstOk ? (ung ? `${ung} ${ung === 1 ? 'Entscheidung wird' : 'Entscheidungen werden'} am PC gespeichert …` : '✓ am PC gespeichert')
     : [ung ? `${ung} ${ung === 1 ? 'Entscheidung' : 'Entscheidungen'} nur auf diesem Gerät · <button class="link" id="pr-senden">an den PC schicken</button>${sendeFehler ? ` <span class="neg">(${H.esc(sendeFehler)})</span>` : ''}` : '',
-      GESENDET.size ? `✓ ${GESENDET.size} an den PC geschickt – kommt mit dem nächsten Durchgang (spätestens nach 30 Minuten)` : ''].filter(Boolean).join(' · ');
+      GESENDET.size ? `✓ ${GESENDET.size} an den PC geschickt – dort beim nächsten Öffnen der App zu sehen` : ''].filter(Boolean).join(' · ');
   const nLeer = LEER.length;
   const leerHinweis = nLeer && !nur ? `<button class="link klein pc-leer-link" data-pc-f="erledigt">⚠ ${nLeer} ${nLeer === 1 ? 'Entscheidung trifft' : 'Entscheidungen treffen'} keine Buchung</button>` : '';
   const leiste = `<div class="pc-leiste">

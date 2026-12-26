@@ -1,10 +1,12 @@
 // Wächter „Was auffällt“ (Übersicht) und „Neu seit deinem letzten Besuch“ (Übersicht und Buchungen).
-// Neu: Die App merkt sich je Gerät, welche Buchungen du schon gesehen hast – als kurzer Prüfwert (FNV-1a, 32 Bit) aus
+// Neu: Die App merkt sich, welche Buchungen du schon gesehen hast – als kurzer Prüfwert (FNV-1a, 32 Bit) aus
 // Datum|Konto|Cent|Gegenseite#n (n zählt gleiche Buchungen durch, damit echte Doppelbuchungen beide als neu gelten).
 // Wächter: feste Regeln, nichts geschätzt – (1) doppelt abgebucht (mit Erstattung danach), (2) neue Preisstufe eines
 // laufenden Vertrags, (3) neue Lastschrift-Gläubiger. Was du mit „passt so“ oder „erledigt“ abhakst, bleibt abgehakt.
 // Gespeichert in der IndexedDB unter „waechter“: { gesehen: { seit, h: [Prüfwerte] }, ok: { Schlüssel: { s, zeit } } }.
-// Alle Helfer kommen als H aus app.js (keine Imports); Kinder- und gemeinsame Konten zählen nie in Summen.
+// Was du abhakst, überträgt abgleich.js auf deine anderen Geräte (Bereiche „geprueft“ und „hinweise“).
+// Alle übrigen Helfer kommen als H aus app.js; Kinder- und gemeinsame Konten zählen nie in Summen.
+import { bereich, abgleichLaden, bekannt, nachgezogen, geaendert, merke } from './abgleich.js';
 
 const KV = 'waechter';
 const FREMD_ART = new Set(['Kinderkonto', 'Gemeinschaftskonto']);
@@ -63,17 +65,34 @@ export async function waechterLaden(h) {
   try { v = await H.kvLesen(KV); } catch { v = null; }
   W = v && typeof v === 'object' ? v : { ok: {} };
   if (!W.ok || typeof W.ok !== 'object') W.ok = {};
-  if (Array.isArray(W.gesehen?.h)) { GES = new Set(W.gesehen.h); return; }
+  await abgleichLaden();
+  await nachgezogen('hinweise');
+  if (Array.isArray(W.gesehen?.h)) {
+    GES = new Set(W.gesehen.h);
+    // einmalig: was du auf diesem Gerät schon vor dem Abgleich abgehakt hast. Sicher ist das nur bei Buchungen nach dem
+    // Tag, an dem hier zuletzt alles als gesehen galt (davor kann es auch der erste Besuch gewesen sein)
+    if (!W.abgleich) {
+      const t = heute(), seit = W.gesehen.seit || t;
+      await merke('geprueft', c.D.rows.filter((r) => r.d > seit && r.d <= t && GES.has(c.h[r.i])).map((r) => c.h[r.i]), true);
+      W.abgleich = 1; sichern();
+    }
+    for (const k of Object.keys(bekannt('geprueft') || {})) GES.add(k);
+    return;
+  }
+  W.abgleich = 1;
   // erster Besuch: alles, was jetzt da ist, gilt als gesehen
   W.gesehen = { seit: heute(), h: [...new Set(c.h)] };
   try { await H.kvSchreiben(KV, W); GES = new Set(W.gesehen.h); erstmals = true; } catch { aus = true; W.gesehen = null; }
 }
+bereich('geprueft', { hole: () => null, setze: (k, e) => { if (e) GES?.add(k); }, fertig: () => { if (GES) sichern(); } });
+bereich('hinweise', { hole: () => W?.ok || null, setze: (k, e) => { if (!W) return; if (e == null) delete W.ok[k]; else W.ok[k] = e; }, fertig: () => { if (W) sichern(); } });
 async function sichern() {
   if (GES) W.gesehen = { seit: W.gesehen?.seit || heute(), h: [...GES] };
   try { await H.kvSchreiben(KV, W); } catch { H.toast('Konnte auf diesem Gerät nicht gespeichert werden.'); }
 }
 function gesehen(hs) {
   if (!GES) return;
+  merke('geprueft', hs.filter((x) => !GES.has(x)));
   for (const x of hs) GES.add(x);
   sichern();
   H.neuZeichnen();
@@ -81,6 +100,7 @@ function gesehen(hs) {
 function alleGesehen() {
   const c = cache();
   if (!c || !GES) return;
+  merke('geprueft', [...new Set(c.h)].filter((x) => !GES.has(x)));
   GES = new Set(c.h);
   W.gesehen = { seit: heute(), h: [...GES] };
   sichern();
@@ -322,9 +342,9 @@ export function waechterBinden(el, h) {
   el.querySelectorAll('[data-wok]').forEach((b) => b.onclick = (e) => {
     e.stopPropagation();
     W.ok[b.dataset.wok] = { s: b.dataset.ws, zeit: new Date().toISOString().slice(0, 19) };
-    sichern(); H.neuZeichnen();
+    geaendert('hinweise'); sichern(); H.neuZeichnen();
   });
-  el.querySelectorAll('[data-wweg]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); delete W.ok[b.dataset.wweg]; sichern(); H.neuZeichnen(); });
+  el.querySelectorAll('[data-wweg]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); delete W.ok[b.dataset.wweg]; geaendert('hinweise'); sichern(); H.neuZeichnen(); });
   el.querySelectorAll('.wa-chip.warn').forEach((s) => s.onclick = (e) => e.stopPropagation());
   H.gehBinden(el);
 }

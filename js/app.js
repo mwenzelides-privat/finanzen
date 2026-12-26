@@ -7,7 +7,7 @@ import { chatStart, chatDaten, chatVergessen } from './chat.js';
 import { kontostaende, summeKonten, STATUS_TEXT } from './salden.js';
 import { steuerDaten, steuerZeigen, postenOptionen, steuerPosten, steuerZuordnen, steuerStand, abschnittSumme } from './steuer.js';
 import { gehaltZeigen, gehaltUeberblick } from './gehalt.js';
-import { entscheidungenAnwenden, entscheidungenLaden, pruefenSeite, pruefenBinden, pruefenGeoeffnet, det, gruppenSchluessel, offenZahl, ibanText } from './pruefen.js';
+import { entscheidungenAnwenden, entscheidungenLaden, pruefenSeite, pruefenBinden, pruefenGeoeffnet, kategorienAbgleich, kategorienOffen, det, gruppenSchluessel, offenZahl, ibanText } from './pruefen.js';
 import { prognoseLaden, prognoseKarte, prognoseBinden, prognoseFristen, prognoseRechnen } from './steuerprognose.js';
 import { unterhaltLaden, unterhaltSeite, unterhaltBinden, unterhaltFristen, kinder, ausgleichTags, unterhaltKurz } from './unterhalt.js';
 import { fristenLaden, fristenKarte, fristenListe, fristenBinden, fristenAlle, icsText } from './fristen.js';
@@ -15,6 +15,7 @@ import { waechterLaden, istNeu, waechterKarte, neuLeiste, chip, waechterBinden, 
 import { planGehalt, prognoseText, rahmenKarte, freiZeile, rahmenBinden, rahmenStand } from './planung.js';
 import { vermoegenLaden, depotKarte, vermoegenKarte, vermoegenBinden, reisenSeite, reisenBinden, vermoegen, reisen, depot } from './vermoegen.js';
 import { kreditKarte, schuldenSumme, eigeneKredite, kreditEnde, neueRaten, kredite, zahlplanKarte } from './kredit.js';
+import { standAbgleich, standOffen, abgleichNachher } from './abgleich.js';
 import { zuPruefenSeite, zuPruefenBinden, zuPruefenZahl } from './zupruefen.js';
 import { vorschauSeite, vorschauBinden, geldbedarf } from './vorschau.js';
 import { versicherungKarte } from './versicherung.js';
@@ -4079,10 +4080,11 @@ function anzeigen(v) {
   if (LOKAL) window.__fd = { D, fix: () => fixkostenErkennen(), mr: () => monatsRechnung(), sammle, periode };   // nur zum Testen auf dem eigenen Rechner
   chatDaten(D);
   entscheidungenLaden(j).then((fehlen) => { if (fehlen && D?.j === j) { neuAufbauen(); aktualisieren(); } });
-  steuerDaten(D).then(() => { if (S.tab === 'steuer') tabelle(parse(S.q)); else if (S.tab === 'start' && startOhneSteuer) { try { cockpitSeite(); } catch (e) { console.error(e); } } else if (S.tab === 'einkommen') sicher(einkommenSeite); else if (S.tab === 'zupruefen') aktualisieren(); });
+  const steuerDa = steuerDaten(D);
+  steuerDa.then(() => { if (S.tab === 'steuer') tabelle(parse(S.q)); else if (S.tab === 'start' && startOhneSteuer) { try { cockpitSeite(); } catch (e) { console.error(e); } } else if (S.tab === 'einkommen') sicher(einkommenSeite); else if (S.tab === 'zupruefen') aktualisieren(); });
   // Zusatzmodule: eigene Angaben aus diesem Gerät (IndexedDB) einmal laden, danach neu zeichnen; neuAufbauen() braucht das nicht
   H ??= modulHelfer();
-  Promise.all([prognoseLaden, unterhaltLaden, fristenLaden, waechterLaden, vermoegenLaden].map((f) => Promise.resolve().then(() => f(H)).catch(console.error))).then(() => { if (D?.j === j) aktualisieren(); });
+  Promise.all([prognoseLaden, unterhaltLaden, fristenLaden, waechterLaden, vermoegenLaden].map((f) => Promise.resolve().then(() => f(H)).catch(console.error))).then(() => { if (D?.j === j) aktualisieren(); return steuerDa.catch(() => {}); }).then(() => { angabenDa = true; geraeteAbgleich(); });
   hashLesen();
   selectsFuellen();
   $('#start').hidden = true;
@@ -4096,7 +4098,50 @@ function neuAufbauen() {
   D = aufbereiten(D.j);
   if (LOKAL) window.__fd = { D, fix: () => fixkostenErkennen(), mr: () => monatsRechnung(), sammle, periode };
   chatDaten(D);
-  steuerDaten(D);
+  return steuerDaten(D);
+}
+
+// Abgleich mit den anderen Geräten (Kategorien, Steuer, abgehakte Buchungen und Hinweise): beim Öffnen, beim Zurückkehren
+// zur App, alle 5 Minuten, nach der Google-Anmeldung und kurz nach jeder Änderung. Am PC über den Einlese-Dienst, am Handy
+// über Google Drive (abgleich.js, pruefen.js).
+let angabenDa = false, abglLauf = null, abglZuletzt = 0, abglNoch = false;
+function geraeteAbgleich() {
+  if (!D || !angabenDa) return Promise.resolve();
+  if (abglLauf) { abglNoch = true; return abglLauf; }   // Änderung während des Abgleichs: danach noch einmal
+  abglZuletzt = Date.now();
+  abglLauf = (async () => {
+    try {
+      const [k, s] = await Promise.all([kategorienAbgleich().catch(() => false), standAbgleich()]);
+      if (k || s) { await neuAufbauen(); inRuheZeichnen(); }
+      sendeBalken();
+    } catch (e) { console.warn('Abgleich', e); }
+  })().finally(() => { abglLauf = null; if (abglNoch) { abglNoch = false; geraeteAbgleich(); } });
+  return abglLauf;
+}
+// nicht neu zeichnen, solange gerade getippt oder in einer Liste gewählt wird
+function inRuheZeichnen() {
+  if (document.activeElement?.closest?.('#dash input, #dash select, #dash textarea')) setTimeout(inRuheZeichnen, 3000); else aktualisieren();
+}
+abgleichNachher(() => geraeteAbgleich());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' ? kategorienOffen() + standOffen() > 0 : Date.now() - abglZuletzt > 20000) geraeteAbgleich(); });
+window.addEventListener('focus', () => { if (Date.now() - abglZuletzt > 20000) geraeteAbgleich(); });
+window.addEventListener('online', () => geraeteAbgleich());
+setInterval(() => { if (document.visibilityState === 'visible') geraeteAbgleich(); }, 5 * 60e3);
+
+// Hinweisbalken (Handy): Änderungen, die der PC noch nicht hat, weil die Google-Anmeldung abgelaufen ist
+const wartetText = () => { const n = kategorienOffen() + standOffen(); return !n || (Q.amPc() && quelle?.quelle !== 'drive') ? '' : `${NUM.format(n)} ${n === 1 ? 'Änderung ist' : 'Änderungen sind'} nur auf diesem Gerät`; };
+function sendeBalken(fehler) {
+  const t = Q.kannSchreiben() && !fehler ? '' : wartetText(), da = $('#drive-balken');
+  let b = $('#sende-balken');
+  if (da) { b?.remove(); const w = da.querySelector('.db-wartet'); if (w) w.textContent = t ? `${t} und gehen dabei an den PC.` : ''; return; }
+  if (!t) { b?.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'sende-balken'; b.className = 'balken'; $('#dash').prepend(b); }
+  b.innerHTML = `<div><b>${t}</b><div class="klein">Damit sie auch am PC gelten, tippe auf „An den PC schicken“. Google fragt dabei eventuell kurz nach deinem Konto.${fehler ? ` <span class="neg">${esc(fehler)}</span>` : ''}</div></div>
+    <button class="btn primary">An den PC schicken</button>`;
+  b.querySelector('button').onclick = async () => {
+    try { await Q.anmelden(); if (!Q.kannSchreiben()) throw new Error('Bitte bei Google auch das Speichern in Google Drive erlauben.'); await geraeteAbgleich(); if (!wartetText()) toast('An den PC geschickt.'); else sendeBalken('Das Schicken hat nicht geklappt – bitte noch einmal versuchen.'); }
+    catch (e) { sendeBalken(e.message); }
+  };
 }
 
 // Minuswerte überall rot (Wunsch des Nutzers): jedes Element, dessen Text mit einem Minus vor einer Zahl beginnt.
@@ -4193,7 +4238,7 @@ async function pcHolen(interaktiv) {
 // Am PC übernimmt der Einlese-Dienst (einlese_dienst.py, nur auf diesem PC erreichbar) sofort neue Dateien aus dem
 // Eingang; danach lädt die App die neuen Daten. Ohne Dienst (Handy, anderer PC) werden die neuesten Daten geladen, und
 // Dateien lassen sich direkt in den Eingang in Google Drive legen – den Eingang verarbeitet der PC automatisch alle 30 Minuten.
-const DIENST = 'http://127.0.0.1:48233';
+const DIENST = Q.DIENST;
 const warte = (ms) => new Promise((r) => setTimeout(r, ms));
 async function dienst(pfad, methode = 'GET') {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 3000);
@@ -4232,7 +4277,7 @@ async function einlesen() {
       const r = quelle?.quelle !== 'pc' ? await datenNeuLaden(true) : { neu: false };
       // ohne PC-Dienst (Handy): zeigen, was im Eingang noch auf den PC wartet
       let wartend = null;
-      if (Q.hatToken()) { try { wartend = await Q.eingangDateien(); } catch { wartend = null; } }
+      if (Q.hatToken()) { try { await geraeteAbgleich(); wartend = await Q.eingangDateien(); } catch { wartend = null; } }
       return einlesenMeldung({ ohneDienst: true, wartend, fehler: r.fehler });
     }
     const start = Date.now(), seit = st.gestartet;
@@ -4351,9 +4396,10 @@ function driveBalken(an, fehler) {
   const erstellt = D?.j?.erstellt ? `${dde(D.j.erstellt.slice(0, 10))}, ${D.j.erstellt.slice(11, 16)} Uhr` : '';
   if (!b) { b = document.createElement('div'); b.id = 'drive-balken'; b.className = 'balken'; $('#dash').prepend(b); }
   b.innerHTML = `<div><b>Neueste Daten aus Google Drive laden?</b>
-    <div class="klein">Du siehst die Kopie auf diesem Gerät${erstellt ? ` vom ${erstellt}` : ''}. Die Google-Anmeldung gilt nur eine Stunde – ein Tipp genügt, dann lädt die App die neuesten Daten.${fehler ? ` <span class="neg">${esc(fehler)}</span>` : ''}</div></div>
+    <div class="klein">Du siehst die Kopie auf diesem Gerät${erstellt ? ` vom ${erstellt}` : ''}. Die Google-Anmeldung gilt nur eine Stunde – ein Tipp genügt, dann lädt die App die neuesten Daten. <b class="db-wartet"></b>${fehler ? ` <span class="neg">${esc(fehler)}</span>` : ''}</div></div>
     <button class="btn primary">Daten laden</button>`;
   b.querySelector('button').onclick = () => driveHolen(true).catch((e) => driveBalken(true, e.message));
+  sendeBalken();
 }
 
 async function driveHolen(interaktiv) {
@@ -4364,7 +4410,7 @@ async function driveHolen(interaktiv) {
     const neu = await Q.driveLaden(quelle);
     driveBalken(false);
     if (neu) { anzeigen(neu); if (interaktiv || quelle) toast('Neue Daten geladen.'); }
-    else if (interaktiv) toast('Die Daten sind aktuell.');
+    else { geraeteAbgleich(); if (interaktiv) toast('Die Daten sind aktuell.'); }
     return true;
   } catch (e) {
     if (e.auth && interaktiv) { try { await Q.anmelden(); return driveHolen(false); } catch (e2) { toast(e2.message); driveBalken(true, e2.message); } }
@@ -4470,7 +4516,7 @@ function events() {
   $('#m-datei').onclick = async () => { try { anzeigen(await Q.dateiWaehlen()); $('#dlg-menu').close(); toast('Daten geladen.'); } catch (e) { toast(e.message); } };
   document.querySelectorAll('#m-theme button').forEach((b) => b.onclick = () => themeSetzen(b.dataset.v));
   $('#m-leeren').onclick = async () => {
-    if (!confirm('Abmelden und alles auf diesem Gerät löschen?\n\nWeg sind dann: die gespeicherten Daten, der Chat-Schlüssel, alle Einstellungen – und deine Steuer-Zuordnungen sowie Kategorie-Entscheidungen, die noch nicht an den PC übertragen sind.\nSteuer-Zuordnungen vorher sichern: Reiter „Steuer“ → „Sicherung speichern“.')) return;
+    if (!confirm('Abmelden und alles auf diesem Gerät löschen?\n\nWeg sind dann: die gespeicherten Daten, der Chat-Schlüssel, alle Einstellungen – und alle Änderungen (Kategorien, Steuer, abgehakte Buchungen), die noch nicht an den PC übertragen sind.\nSteuer-Zuordnungen vorher sichern: Reiter „Steuer“ → „Sicherung speichern“.')) return;
     await Q.geraetLeeren();
     chatVergessen();
     D = null; quelle = null;

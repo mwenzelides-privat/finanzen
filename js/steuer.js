@@ -1,10 +1,11 @@
 // Steuer: steuerlich relevante Buchungen eines Jahres, vorgeprüft und den Abschnitten der Einkommensteuererklärung
 // zugeordnet. Grundlage sind die Steuerkategorien aus WISO/Buhl (falls vorhanden) und Regeln für nicht markierte
 // Buchungen. Du kannst jede Buchung umsortieren, bestätigen, ausschließen und kommentieren; die Entscheidungen
-// bleiben auf diesem Gerät gespeichert (und lassen sich als Datei sichern). Ausgabe als PDF oder Excel.
+// sind auf dem Gerät gespeichert, abgleich.js überträgt sie auf die anderen Geräte. Ausgabe als PDF oder Excel.
 // Die Hinweise sind eine Orientierung, keine Steuerberatung.
 import { norm } from './suche.js';
 import { kvLesen, kvSchreiben } from './quelle.js';
+import { bereich, nachgezogen, geaendert } from './abgleich.js';
 import { alsExcelMappe, herunterladen } from './export.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -195,7 +196,11 @@ export async function steuerDaten(d) {
   const n = (erstmals ? schluesselUmstellen() : 0) + umbenennungUebertragen() + zahldienstRegelnAufloesen();
   if (n || erstmals) kvSchreiben(KV, entscheidungen).then(() => erstmals && kvSchreiben(KV_SCHLUESSEL, 2)).catch(() => {});
   zuordnungCache.clear();
+  await nachgezogen('steuer');
 }
+bereich('steuer', { hole: () => (geladen ? entscheidungen : null),
+  setze: (k, e) => { if (e == null) delete entscheidungen[k]; else entscheidungen[k] = JSON.parse(JSON.stringify(e)); },
+  fertig: () => { zuordnungCache.clear(); kvSchreiben(KV, entscheidungen).catch(() => {}); } });
 // Kurze Prüfsumme (FNV-1a) des Verwendungszwecks
 function zweckKey(r) {
   const s = norm(r.z).replace(/\s+/g, ' ').trim();
@@ -313,7 +318,7 @@ function zahldienstRegelnAufloesen() {
   }
   return n;
 }
-const speichern = () => { zuordnungCache.clear(); return kvSchreiben(KV, entscheidungen).catch(() => {}); };
+const speichern = () => { zuordnungCache.clear(); geaendert('steuer'); return kvSchreiben(KV, entscheidungen).catch(() => {}); };
 
 // Konten der Kinder und die gemeinsamen Konten zählen nie mit (wie im übrigen Dashboard) – auch nicht, was dort zugeordnet ist
 const fremd = (r) => r.art === 'Kinderkonto' || r.art === 'Gemeinschaftskonto' || !!(D.konten[r.k]?.kind || D.konten[r.k]?.gemeinsam);

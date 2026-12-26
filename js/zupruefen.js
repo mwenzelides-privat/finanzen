@@ -61,7 +61,7 @@ function zeileHtml(r, D) {
 export function zuPruefenSeite(h, einlesenLeiste) {
   H = h; pruefHelfer(h);
   const D = H.D(), l = neueBuchungen(H);
-  if (!l) return `${H.kopf5('Zu prüfen', 'Die App merkt sich auf diesem Gerät, welche Buchungen du schon geprüft hast. Das ist gerade nicht möglich (z. B. privates Fenster) oder wird noch geladen.')}${einlesenLeiste}`;
+  if (!l) return `${H.kopf5('Zu prüfen', 'Die App merkt sich, welche Buchungen du schon geprüft hast. Das ist gerade nicht möglich (z. B. privates Fenster) oder wird noch geladen.')}${einlesenLeiste}`;
   const eigen = l.filter((r) => !fremdK(D, r)), fremd = l.length - eigen.length;
   const seit = neuSeit();
   const satz = eigen.length
@@ -82,7 +82,7 @@ export function zuPruefenSeite(h, einlesenLeiste) {
         <button class="btn sm" data-zp-neben>alle ${neben.length} abhaken</button></summary>${kopfZ}${neben.map((r) => zeileHtml(r, D)).join('')}</details>` : '');
   const fremdHtml = fremd ? `<p class="klein muted">${fremd} neue ${fremd === 1 ? 'Buchung' : 'Buchungen'} auf Kinder- oder gemeinsamen Konten – zählen nicht in deine Summen, keine Prüfung nötig. <button class="link" data-zp-fremd>als geprüft abhaken</button></p>` : '';
   return `${H.kopf5('Zu prüfen', satz)}${einlesenLeiste}${knoepfe}${liste}${fremdHtml}
-    <p class="klein muted zp-fuss">Vorschläge: Kategorie aus gleicher IBAN, früheren Buchungen desselben Empfängers und Stichwörtern; Steuer wie im Reiter Steuer (Kategorie aus WISO/Buhl, offizielle Unterlagen, Regeln). Gespeichert wird wie in „Kategorien › Prüfen“ und im Reiter Steuer – es gilt sofort überall. Der Stand „geprüft“ gilt je Gerät.</p>`;
+    <p class="klein muted zp-fuss">Vorschläge: Kategorie aus gleicher IBAN, früheren Buchungen desselben Empfängers und Stichwörtern; Steuer wie im Reiter Steuer (Kategorie aus WISO/Buhl, offizielle Unterlagen, Regeln). Gespeichert wird wie in „Kategorien › Prüfen“ und im Reiter Steuer – es gilt sofort überall. Was du hier übernimmst, gilt auf allen deinen Geräten.</p>`;
 }
 
 // Was übernehmen bedeutet: genau das, was die Zeile zeigt
